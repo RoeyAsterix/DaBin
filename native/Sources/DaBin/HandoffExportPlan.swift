@@ -10,12 +10,18 @@ struct HandoffExportCandidate: Sendable, Identifiable {
     let source: URL?
     let text: String?
     let filename: String
+    let promptExcerpt: String?
+    let replyExcerpt: String?
     let expected: OriginalVerification?
     let unavailable: String?
     let selectedByDefault: Bool
 
     @MainActor init(capture: Capture, store: CaptureStore, selected: Bool = true) {
         id = capture.id
+        promptExcerpt = capture.aiWork.flatMap { work in
+            work.isFigmaLinkOnly ? nil : String(work.prompt.prefix(1600))
+        }
+        replyExcerpt = capture.aiWork?.assistantReply.map { String($0.prefix(700)) }
         title = AIWorkInputs.title(capture)
         project = capture.projectName
         approval = capture.aiApproval.map { "Approved " + $0.approvedAt.formatted(date: .abbreviated, time: .shortened) }
@@ -38,6 +44,8 @@ struct HandoffExportCandidate: Sendable, Identifiable {
 
     init(missingID: UUID) {
         id = missingID
+        promptExcerpt = nil
+        replyExcerpt = nil
         title = "Linked input unavailable"
         project = nil
         approval = nil
@@ -47,6 +55,21 @@ struct HandoffExportCandidate: Sendable, Identifiable {
         expected = nil
         unavailable = "This linked input is no longer in DaBin. It will be excluded."
         selectedByDefault = false
+    }
+
+    init(fileURL: URL) {
+        id = UUID()
+        title = fileURL.lastPathComponent
+        project = nil
+        approval = nil
+        source = fileURL
+        text = nil
+        filename = ShelfExport.safeFilename(fileURL.lastPathComponent)
+        promptExcerpt = nil
+        replyExcerpt = nil
+        expected = nil
+        unavailable = nil
+        selectedByDefault = true
     }
 }
 
@@ -60,8 +83,9 @@ struct HandoffExportPlan: Sendable {
     }
     let items: [Item]
 
-    static func prepare(_ candidates: [HandoffExportCandidate]) throws -> Self {
-        var usedNames = Set(["handoff.txt"])
+    static func prepare(_ candidates: [HandoffExportCandidate], reserving names: Set<String> = []) throws -> Self {
+        var usedNames = Set(names.map { $0.lowercased() })
+        usedNames.insert("handoff.txt")
         let items = try candidates.map { candidate -> Item in
             try Task.checkCancellation()
             if let problem = candidate.unavailable {
@@ -76,19 +100,35 @@ struct HandoffExportPlan: Sendable {
             }
             do {
                 if let source = candidate.source {
+                    let access = source.startAccessingSecurityScopedResource()
+                    defer { if access { source.stopAccessingSecurityScopedResource() } }
                     let snapshot = try OutgoingFileSnapshot.prepare(source: source, filename: name, expected: candidate.expected)
-                    let verified = try OriginalFileStorage.verify(snapshot.url)
+                    let verified = try OriginalFileStorage.verify(snapshot.url, checkingCancellation: true)
                     let entry = ShelfExportEntry(name: name, source: snapshot.url, text: nil, expected: verified)
                     return Item(candidate: candidate, entry: entry, snapshot: snapshot, problem: nil)
                 }
                 let entry = ShelfExportEntry(name: name, source: nil, text: candidate.text)
                 return Item(candidate: candidate, entry: entry, snapshot: nil, problem: nil)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 return Item(candidate: candidate, entry: nil, snapshot: nil,
                             problem: "Saved copy unavailable. " + error.localizedDescription)
             }
         }
+        try Task.checkCancellation()
         return Self(items: items)
+    }
+
+    static func prepareForReview(_ candidates: [HandoffExportCandidate], reserving names: Set<String> = []) async throws -> Self {
+        let worker = Task.detached(priority: .utility) { try prepare(candidates, reserving: names) }
+        return try await withTaskCancellationHandler {
+            let plan = try await worker.value
+            try Task.checkCancellation()
+            return plan
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     var defaultSelection: Set<UUID> {
@@ -96,24 +136,31 @@ struct HandoffExportPlan: Sendable {
     }
 
     func summary(selected: Set<UUID>, includeApproval: Bool = true) -> String {
-        items.filter { selected.contains($0.id) || ($0.entry == nil && $0.candidate.selectedByDefault) }.map { item in
-            let included = selected.contains(item.id) && item.entry != nil
+        items.compactMap { item -> String? in
+            guard selected.contains(item.id), let entry = item.entry else { return nil }
             var lines = [item.candidate.title]
             if let project = item.candidate.project { lines.append("Project: " + project) }
             if includeApproval, let approval = item.candidate.approval { lines.append(approval) }
-            if included, let entry = item.entry {
-                lines.append("Included: " + entry.name)
-                if let verification = entry.expected { lines.append("Saved copy SHA-256: " + verification.sha256) }
-            } else {
-                lines.append("Not included: " + (item.problem ?? "Not selected"))
+            lines.append("Included: " + entry.name)
+            if let verification = entry.expected { lines.append("Saved copy SHA-256: " + verification.sha256) }
+            if let prompt = item.candidate.promptExcerpt, !prompt.isEmpty {
+                lines.append("Recorded prompt (excerpt): " + prompt)
             }
             return lines.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
 
-    func entries(selected: Set<UUID>, brief: String, includeApproval: Bool = true) -> [ShelfExportEntry] {
+    /// Preview, copying and the ZIP share the same outgoing brief. Unavailable
+    /// items still carry their explanations on the local review tiles.
+    func reviewedBrief(_ brief: String, selected: Set<UUID>, includeApproval: Bool) -> String {
+        let files = summary(selected: selected, includeApproval: includeApproval)
+        return files.isEmpty ? brief : brief + "\n\nFiles reviewed\n" + files
+    }
+
+    func entries(selected: Set<UUID>, brief: String, includeApproval: Bool = true, includeBrief: Bool = true) -> [ShelfExportEntry] {
         let chosen = items.filter { selected.contains($0.id) }.compactMap(\.entry)
+        guard includeBrief else { return chosen }
         return [ShelfExportEntry(name: "Handoff.txt", source: nil,
-            text: brief + "\n\nFiles reviewed\n" + summary(selected: selected, includeApproval: includeApproval))] + chosen
+            text: reviewedBrief(brief, selected: selected, includeApproval: includeApproval))] + chosen
     }
 }

@@ -30,6 +30,11 @@ import Foundation
 
     var isWatching: Bool { stream != nil }
 
+    static func catchUpInterval(watching: Bool, importsSelected: Bool) -> DispatchTimeInterval {
+        if watching { return .seconds(60) }
+        return .seconds(importsSelected ? 5 : 15)
+    }
+
     deinit {
         if let stream {
             FSEventStreamStop(stream)

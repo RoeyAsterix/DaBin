@@ -312,7 +312,9 @@ import SwiftUI
         try expect(source.bounds.width == 240 && source.bounds.height == 100, "The source follows only its content surface")
         try expect(source.hitTest(source.bounds.origin) == nil, "The background never intercepts ordinary control hit testing")
         try expect(source.isRegisteredForContentDrag, "The visible source registers for native mouse tracking")
-        try expect(host.gestureRecognizers.isEmpty, "Native dragging does not hand tracking off from gesture recognition")
+        // SwiftUI installs its own focus recognizer on a hosting view. The
+        // production drag surface must route presses without its own recognizer.
+        try expect(source.gestureRecognizers.isEmpty, "The native drag surface uses the mouse router directly")
         try expect(source.acceptsContentDrag(event(.leftMouseDown, at: center, in: window)),
                    "The source accepts a primary press on its visible preview")
         try expect(!source.acceptsContentDrag(event(.leftMouseDown, at: center, in: window, flags: .control)),

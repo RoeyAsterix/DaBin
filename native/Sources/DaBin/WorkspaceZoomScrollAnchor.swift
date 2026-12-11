@@ -99,21 +99,23 @@ extension View {
     static func remember(near marker: NSView) -> NavigationViewportAnchor? {
         let candidates = historyMarkers(near: marker)
         guard let sample = candidates.first, let scroll = sample.workspaceScroll, let document = scroll.documentView else { return nil }
-        let ordered = candidates.filter { $0.workspaceScroll === scroll }.sorted {
-            let lhs = $0.convert($0.bounds, to: document)
-            let rhs = $1.convert($1.bounds, to: document)
+        let ordered = candidates.compactMap { candidate -> (marker: WorkspaceZoomItemMarker.Marker, frame: NSRect)? in
+            guard candidate.workspaceScroll === scroll else { return nil }
+            return (candidate, candidate.convert(candidate.bounds, to: document))
+        }.sorted {
+            let lhs = $0.frame
+            let rhs = $1.frame
             // Grid siblings share a row. Use reading order, then identity, so
             // dictionary enumeration never changes the saved target or neighbors.
             if lhs.minY != rhs.minY { return lhs.minY < rhs.minY }
             if lhs.minX != rhs.minX { return lhs.minX < rhs.minX }
-            return $0.itemID < $1.itemID
+            return $0.marker.itemID < $1.marker.itemID
         }
-        guard let first = ordered.first(where: { $0.convert($0.bounds, to: document).maxY > scroll.contentView.bounds.minY + 1 }) else { return nil }
-        let rect = first.convert(first.bounds, to: document)
-        let ids = ordered.map(\.itemID); let index = ids.firstIndex(of: first.itemID) ?? 0
+        guard let first = ordered.first(where: { $0.frame.maxY > scroll.contentView.bounds.minY + 1 }) else { return nil }
+        let ids = ordered.map { $0.marker.itemID }; let index = ids.firstIndex(of: first.marker.itemID) ?? 0
         let neighbors = Array(ids.suffix(from: min(ids.count, index + 1)).prefix(4)) + Array(ids.prefix(index).suffix(4).reversed())
-        return NavigationViewportAnchor(itemID: first.itemID,
-            offset: Double((scroll.contentView.bounds.minY - rect.minY) / first.factor), neighbors: neighbors)
+        return NavigationViewportAnchor(itemID: first.marker.itemID,
+            offset: Double((scroll.contentView.bounds.minY - first.frame.minY) / first.marker.factor), neighbors: neighbors)
     }
     /// Frames of the currently materialized semantic rows, in document coordinates.
     /// The bounded scroll container uses this same registry for native viewport

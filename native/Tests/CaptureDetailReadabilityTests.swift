@@ -471,27 +471,23 @@ import SwiftUI
     private static func checkDetailIntegration(_ capture: Capture, output: URL) async throws {
         @MainActor final class MenuTracking {
             let deadline = ProcessInfo.processInfo.systemUptime + 2
-            weak var window: NSWindow?
             private(set) var menus: [NSMenu] = []
             private(set) var ended = Set<ObjectIdentifier>()
             private(set) var timedOut = false
-            init(window: NSWindow) { self.window = window }
             func began(_ menu: NSMenu) {
                 if !menus.contains(where: { $0 === menu }) { menus.append(menu) }
             }
             func didEnd(_ menu: NSMenu) { ended.insert(ObjectIdentifier(menu)) }
             func cancel() {
-                menus.forEach { $0.cancelTrackingWithoutAnimation() }
-                guard ProcessInfo.processInfo.systemUptime >= deadline else { return }
-                timedOut = true
-                guard let window, let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else { return }
-                NSApp.postEvent(escape, atStart: true)
+                menus.reversed().forEach { $0.cancelTrackingWithoutAnimation() }
+                if ProcessInfo.processInfo.systemUptime >= deadline { timedOut = true }
             }
         }
+        func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
+        }
         func nativeMore(_ target: ReadabilityAXNode, host: NSView, window: NSWindow) async throws -> NSMenu {
-            let tracking = MenuTracking(window: window)
+            let tracking = MenuTracking()
             let center = NotificationCenter.default
             let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { notification in
                 guard let menu = notification.object as? NSMenu else { return }
@@ -502,7 +498,8 @@ import SwiftUI
                 MainActor.assumeIsolated { tracking.didEnd(menu) }
             }
             // SwiftUI's virtual menu button creates NSMenu on a label click.
-            // Cancel from tracking-mode timers, after didBegin has returned.
+            // Cancel the root directly after didBegin has returned. This
+            // inactive fixture needs no queued keyboard events.
             let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
                 MainActor.assumeIsolated { tracking.cancel() }
             }
@@ -515,17 +512,68 @@ import SwiftUI
             try click(point, in: window)
             await settle(host)
             guard let menu = tracking.menus.first(where: { menu in
-                menu.items.contains { $0.title == "Saved folder" || $0.title == "Show saved folder" }
-                    && menu.items.contains { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
+                menuItems(menu).contains { $0.title == "Saved folder" || $0.title == "Show saved folder" }
+                    && menuItems(menu).contains { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
             }) else {
                 throw NSError(domain: "CaptureDetailReadabilityTests", code: 11,
-                    userInfo: [NSLocalizedDescriptionKey: "Full Detail More label must open its real native action menu: \(tracking.menus.map { $0.items.map(\.title) })"])
+                    userInfo: [NSLocalizedDescriptionKey: "Full Detail More label must open its real native action menu: \(tracking.menus.map { menuItems($0).map(\.title) })"])
             }
             try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
                        "More's native menu tracking ends before inspecting its real actions")
             try expect(!window.isKeyWindow && !NSApp.isActive,
                        "Own-process More label activation preserves the inactive, non-key fixture")
             return menu
+        }
+        func displayFileDetails(_ root: NSMenu, at anchor: NSRect, host: NSView, window: NSWindow) async throws {
+            guard let branch = root.items.first(where: { $0.title == "File & details" }),
+                  let files = branch.submenu else {
+                throw NSError(domain: "CaptureDetailReadabilityTests", code: 11,
+                    userInfo: [NSLocalizedDescriptionKey: "The actual More menu must own its File & details submenu"])
+            }
+            let tracking = MenuTracking(), center = NotificationCenter.default
+            let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: files, queue: nil) { notification in
+                guard let menu = notification.object as? NSMenu else { return }
+                MainActor.assumeIsolated { tracking.began(menu) }
+            }
+            let ended = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: files, queue: nil) { notification in
+                guard let menu = notification.object as? NSMenu else { return }
+                MainActor.assumeIsolated { tracking.didEnd(menu) }
+            }
+            // This is the production submenu retained by the actual root, not
+            // a copied command list. Direct popup tracking lets SwiftUI expose
+            // its displayed AX metadata without sending key events.
+            let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    tracking.cancel()
+                    // Cancel the known object even if a notification is absent.
+                    files.cancelTrackingWithoutAnimation()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            let watchdog = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+            watchdog.schedule(deadline: .now() + 4)
+            watchdog.setEventHandler {
+                FileHandle.standardError.write(Data("FAIL: CaptureDetailReadabilityTests owned File & details popup did not return after cancellation\n".utf8))
+                Darwin._exit(2)
+            }
+            watchdog.resume()
+            defer {
+                watchdog.cancel(); timer.invalidate()
+                files.cancelTrackingWithoutAnimation()
+                center.removeObserver(began); center.removeObserver(ended)
+            }
+            let location = host.convert(window.convertPoint(fromScreen: NSPoint(x: anchor.midX, y: anchor.minY)), from: nil)
+            let selected = files.popUp(positioning: nil, at: location, in: host)
+            timer.invalidate(); watchdog.cancel()
+            await settle(host)
+            try expect(!selected && !tracking.timedOut && tracking.menus.contains { $0 === files }
+                       && tracking.ended.contains(ObjectIdentifier(files)),
+                       "The actual File & details submenu begins and ends native tracking without dispatch")
+            try expect(branch.menu === root && branch.submenu === files && files.supermenu === root,
+                       "Displaying File & details preserves the original root and child menu ownership")
+            try expect(host.window === window && !window.isKeyWindow && !NSApp.isActive,
+                       "Native child popup preserves the inactive, non-key fixture")
         }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinReadabilityQA-\(UUID().uuidString)")
         let suite = "DaBinReadabilityQA.\(UUID().uuidString)"
@@ -603,29 +651,40 @@ import SwiftUI
                     && viewport.insetBy(dx: -1, dy: -1).contains(moreFrame),
                            "Full Detail More has a visible labeled native target in its fixed action rail")
                 let menu = try await nativeMore(more, host: host, window: window)
+                try await displayFileDetails(menu, at: more.frame, host: host, window: window)
                 let expectedMenuActions = [("detail-action-open-original", "Open original", "Open original"),
-                    ("detail-action-folder", "Saved folder", "Show saved folder"),
+                    ("detail-action-folder", "Show saved folder", "Show saved folder"),
                     ("capture-trash-" + capture.id.uuidString, "Trash", "Move \(capture.title) to Recently Deleted")]
                 for (id, title, label) in expectedMenuActions {
-                    guard let item = menu.items.first(where: {
+                    let items = menuItems(menu)
+                    let identified = items.filter {
                         ReadabilityAXNode(object: $0).identifier == id || $0.identifier?.rawValue == id
-                    }) else {
+                    }
+                    // SwiftUI may omit identifiers on native submenu items.
+                    // Fall back only to a unique exact command title; retain
+                    // the independent spoken-label and action checks below.
+                    let matches = identified.isEmpty ? items.filter { $0.title == title } : identified
+                    guard matches.count == 1, let item = matches.first else {
                         throw NSError(domain: "CaptureDetailReadabilityTests", code: 12,
-                            userInfo: [NSLocalizedDescriptionKey: "Missing native More menu action \(id): \(menu.items.map(\.title))"])
+                            userInfo: [NSLocalizedDescriptionKey: "Missing or ambiguous native More menu action \(id) / \(title): \(items.map(\.title))"])
+                    }
+                    guard let owner = item.menu else {
+                        throw NSError(domain: "CaptureDetailReadabilityTests", code: 12,
+                            userInfo: [NSLocalizedDescriptionKey: "Native More menu action \(id) / \(title) has no owning menu"])
                     }
                     let node = ReadabilityAXNode(object: item)
                     let visibleLabelMatches = item.title == title && node.accessibilityText("accessibilityLabel") == title
                     let semanticTitleMatches = node.accessibilityText("accessibilityTitle") == label
-                    let reachable = item.isEnabled && !item.isHidden && item.action != nil && menu.index(of: item) >= 0
+                    let reachable = item.isEnabled && !item.isHidden && item.action != nil && owner.index(of: item) >= 0
                     if !visibleLabelMatches || !semanticTitleMatches || !reachable {
-                        for nativeItem in menu.items {
+                        for nativeItem in menuItems(menu) {
                             var diagnostic = ReadabilityAXNode(object: nativeItem).diagnosticValues()
                             diagnostic.merge(["expectedID": id, "expectedTitle": title, "expectedLabel": label,
                                 "expectedVisibleLabel": title, "expectedSemanticTitle": label,
                                 "title": nativeItem.title, "nativeIdentifier": nativeItem.identifier?.rawValue ?? "",
                                 "isEnabled": nativeItem.isEnabled, "isHidden": nativeItem.isHidden,
                                 "action": nativeItem.action.map { NSStringFromSelector($0) } ?? "",
-                                "menuIndex": menu.index(of: nativeItem)]) { _, new in new }
+                                "menuIndex": nativeItem.menu?.index(of: nativeItem) ?? -1]) { _, new in new }
                             if let data = try? JSONSerialization.data(withJSONObject: diagnostic, options: [.sortedKeys]),
                                let message = String(data: data, encoding: .utf8) { fputs("MORE diagnostic: " + message + "\n", stderr) }
                         }

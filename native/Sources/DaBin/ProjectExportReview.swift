@@ -23,6 +23,23 @@ struct ReviewedFileExport: Sendable {
     let rows: [ExportReviewRow]
 }
 
+/// Export review is hosted by AppKit rather than the board's SwiftUI tree.
+/// Capture its appearance at the command boundary so the review keeps the user's
+/// active theme, accent, text size and light/dark mode instead of assuming defaults.
+struct ExportReviewAppearance: ViewModifier {
+    var workspaceStyle: WorkspaceStyle = EnvironmentValues().daBinWorkspaceStyle
+    var accent: Color = ThemeSettings.accentColor(for: ThemeSettings.defaultHex)
+    var colorScheme: ColorScheme = .light
+    var textSize: DaBinTextSize = .standard
+
+    func body(content: Content) -> some View {
+        content.environment(\.daBinWorkspaceStyle, workspaceStyle)
+            .environment(\.daBinAccent, accent)
+            .environment(\.colorScheme, colorScheme)
+            .daBinTextSize(textSize)
+    }
+}
+
 @MainActor enum ProjectExportReview {
     typealias ReviewDocument = @MainActor (ProjectWorkspaceExportDocument) async throws -> ProjectWorkspaceExportDocument?
 
@@ -34,18 +51,20 @@ struct ReviewedFileExport: Sendable {
         return NSApp.windows.first { $0 is DailyCapturePanel && $0.isVisible }
     }
 
-    static func present(_ document: ProjectWorkspaceExportDocument) async throws -> ProjectWorkspaceExportDocument? {
+    static func present(_ document: ProjectWorkspaceExportDocument, appearance: ExportReviewAppearance? = nil) async throws -> ProjectWorkspaceExportDocument? {
+        let appearance = appearance ?? ExportReviewAppearance()
         let parent = presentingWorkspace()
         let prepared = try await ProjectWorkspaceExport.prepareForReview(document)
         try Task.checkCancellation()
         let summary = document.scope.title + " · " + (document.project ?? "Across projects")
         let accepted = try await confirm(parent: parent, title: "Review export", scope: summary,
             rows: prepared.rows, brief: prepared.document.summary,
-            includedDetails: "Includes each listed file, Project.md and a manifest with the selected task and capture details.")
+            includedDetails: "Includes each listed file, Project.md and a manifest with the selected task and capture details.", appearance: appearance)
         return accepted ? prepared.document : nil
     }
 
-    static func files(_ entries: [ShelfExportEntry], scope: String) async throws -> ReviewedFileExport? {
+    static func files(_ entries: [ShelfExportEntry], scope: String, appearance: ExportReviewAppearance? = nil) async throws -> ReviewedFileExport? {
+        let appearance = appearance ?? ExportReviewAppearance()
         let parent = presentingWorkspace()
         try Task.checkCancellation()
         let worker = Task.detached(priority: .utility) {
@@ -75,12 +94,14 @@ struct ReviewedFileExport: Sendable {
         try Task.checkCancellation()
         let brief = ([scope, ""] + prepared.rows.map { $0.filename + " — " + ($0.problem ?? $0.detail) }).joined(separator: "\n")
         let accepted = try await confirm(parent: parent, title: "Review export", scope: scope,
-            rows: prepared.rows, brief: brief, includedDetails: "The ZIP includes exactly the files listed here.")
+            rows: prepared.rows, brief: brief, includedDetails: "The ZIP includes exactly the files listed here.", appearance: appearance)
         return accepted ? prepared : nil
     }
 
     static func confirm(parent: NSWindow?, title: String, scope: String,
-                        rows: [ExportReviewRow], brief: String, includedDetails: String) async throws -> Bool {
+                        rows: [ExportReviewRow], brief: String, includedDetails: String,
+                        appearance: ExportReviewAppearance? = nil) async throws -> Bool {
+        let appearance = appearance ?? ExportReviewAppearance()
         try Task.checkCancellation()
         guard let parent, parent.isVisible, parent.attachedSheet == nil else {
             throw ShelfExportError.failed("Open the workspace and close its current dialog to review this export.")
@@ -88,11 +109,12 @@ struct ReviewedFileExport: Sendable {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 500),
                             styleMask: [.titled], backing: .buffered, defer: false)
         panel.title = title
+        panel.appearance = NSAppearance(named: appearance.colorScheme == .dark ? .darkAqua : .aqua)
         panel.isReleasedWhenClosed = false
         panel.contentMinSize = NSSize(width: 360, height: 340)
         panel.contentView = NSHostingView(rootView: ExportReviewContent(title: title, scope: scope,
             rows: rows, brief: brief, includedDetails: includedDetails, copy: { try WorkspaceClipboard.write($0) },
-            finish: { accepted in parent.endSheet(panel, returnCode: accepted ? .OK : .cancel) }))
+            finish: { accepted in parent.endSheet(panel, returnCode: accepted ? .OK : .cancel) }).modifier(appearance))
         let cancellation = ReviewSheetCancellation(parent: parent, panel: panel)
         defer { panel.contentView = nil }
         return try await withTaskCancellationHandler(operation: {
@@ -176,9 +198,16 @@ struct ReviewedFileExport: Sendable {
                 Spacer()
                 Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("export-review-cancel")
-                Button("Export included items") { finish(true) }.keyboardShortcut(.defaultAction)
-                    .disabled(!ready).accessibilityIdentifier("export-review-confirm")
-            }
+                Button { finish(true) } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Export included items").fixedSize()
+                        Text("Export").fixedSize()
+                    }
+                }.keyboardShortcut(.defaultAction)
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                    .disabled(!ready).accessibilityLabel("Export included items")
+                    .accessibilityIdentifier("export-review-confirm")
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
         }.padding(18).frame(minWidth: 340, minHeight: 320)
             .background(Palette.surface)
             .accessibilityIdentifier("export-review")

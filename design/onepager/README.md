@@ -1,5 +1,13 @@
 # DaBin Quick Guide source
 
+The active guides now document **local/private testing build 0.4.108 (282)**, updated 11 December 2026. Use `build_current_guide.py` with Python 3, ReportLab and pypdf. It verifies the fictional native assets against `docs/guide/assets/provenance.json`, writes identical PDF copies to `output/pdf/` and `docs/`, and refreshes `docs/DaBin-Friendly-Copy.txt`. The Mac quick guide has two landscape A4 pages; the reMarkable guide has one portrait A4 page. No historical release packet is modified.
+
+Run `python3 design/onepager/build_current_guide.py`, render every PDF page with Poppler, inspect at full resolution, then record the exact hashes and visual results in `docs/guide/pdf-manifest.json`. A rebuild resets visual review to pending. Current screenshots use fictional build 282 fixtures; other web-guide illustrations retain their original provenance. No personal archive or KARI content is used.
+
+The old `build_guide.py`, `copy.json`, assets and receipts below are retained historical authoring material. They do not qualify or rebuild the current guide.
+
+---
+
 The latest source candidate is 0.4.43 (98); its paused companion and security changes are documented in [current release notes](../../docs/RELEASE_NOTES_0.4.43.md). The PDF and render assets here remain the visually reviewed 0.4.41 (96) draft. They have not been regenerated or compared with a distribution-signed 98 app. [Current validation and signing status](../../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json).
 
 

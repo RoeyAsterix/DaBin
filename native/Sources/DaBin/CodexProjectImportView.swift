@@ -8,8 +8,10 @@ struct CodexProjectImportView: View {
     let connection: AIWorkSyncController.Connection?
     let legacyDestination: String?
     let preferredWorkspace: String?
+    var preferredDestination: String? = nil
     var nittyGrittyEnabled = false
-    var showChatsOnOpen = false
+    var showChatsOnOpen = true
+    var initialReview: CodexChatReview?
     var discover: (URL) async throws -> CodexProjectCatalog = { try await CodexProjectCatalog.discover(in: $0) }
     var chooseHistoryFolder: ((URL) async throws -> URL?)? = nil
     let save: (URL, String, Set<String>?, String, Date?, Date?, Set<AIWorkFileType>?) throws -> Void
@@ -35,6 +37,7 @@ struct CodexProjectImportView: View {
     @State private var confirmRemoval = false
     @State private var choosingWorkspace = false
     @State private var choosingProject = false
+    @State private var handledInitialReview = false
     private enum LoadPhase {
         case loading, ready, failed(String)
     }
@@ -55,7 +58,7 @@ struct CodexProjectImportView: View {
         var query = ""
         var destination: String?
         var newName = ""
-        var dates = CodexImportDates()
+        var dates = AIImportDates()
         var choosingChats = false
         var selectedTypes = Set(AIWorkFileType.allCases)
         var editingTypes = false
@@ -125,6 +128,19 @@ struct CodexProjectImportView: View {
     }
 
     private var selectedDestination: String { draft.destination ?? ProjectNamePolicy.normalized(draft.newName) }
+    private var hasExistingMapping: Bool {
+        guard let workspace, let connection else { return false }
+        return connection.projects?.contains { $0.workspace == workspace } ?? (connection.workspace == workspace)
+    }
+    private var existingDestination: String? {
+        guard let workspace else { return nil }
+        if let saved = connection?.projects?.first(where: { $0.workspace == workspace }) { return saved.destination }
+        return connection?.projects == nil && connection?.workspace == workspace ? legacyDestination : nil
+    }
+    private var destinationContextConflict: Bool {
+        guard let preferredDestination, let existingDestination else { return false }
+        return preferredDestination.caseInsensitiveCompare(existingDestination) != .orderedSame
+    }
     private var destinationError: String? {
         guard draft.destination == nil else { return nil }
         return ProjectNamePolicy.validationMessage(draft.newName, existing: projects)
@@ -151,6 +167,7 @@ struct CodexProjectImportView: View {
                             .daBinFont(12, weight: .medium).foregroundStyle(Palette.task)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         Button("Try again", action: refresh)
+                            .buttonStyle(DaBinActionButtonStyle(compact: true))
                             .accessibilityIdentifier("codex-project-retry")
                     }
                     if let catalog {
@@ -168,6 +185,7 @@ struct CodexProjectImportView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .accessibilityIdentifier("codex-project-form-scroll")
             Rectangle().fill(Palette.line).frame(height: 1)
             importFooter
         }
@@ -202,7 +220,7 @@ struct CodexProjectImportView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Import from Codex").daBinFont(23, weight: .semibold, design: .rounded)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Choose which project and chats to import. DaBin keeps delivered files with their prompts.")
+                    Text("Connect a project, choose its chats, and keep delivered files with their prompts.")
                         .daBinFont(13).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -223,14 +241,14 @@ struct CodexProjectImportView: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Refreshing Codex history")
                 } else {
                     Button(action: refresh) { Image(systemName: "arrow.clockwise").frame(width: 24, height: 24) }
-                        .buttonStyle(.borderless).help("Refresh projects and chats")
+                        .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true)).help("Refresh projects and chats")
                         .accessibilityLabel("Refresh projects and chats")
                         .accessibilityIdentifier("codex-project-refresh")
                         .disabled(choosingHistory)
                 }
                 if chooseHistoryFolder != nil {
                     Button("Change…") { Task { await changeFolder() } }
-                        .buttonStyle(.borderless).accessibilityLabel("Choose Codex history folder")
+                        .buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityLabel("Choose Codex history folder")
                         .accessibilityIdentifier("codex-project-history-folder")
                         .disabled(choosingHistory || choosingWorkspace)
                 }
@@ -257,6 +275,12 @@ struct CodexProjectImportView: View {
     @ViewBuilder private var importForm: some View {
         if workspace == nil {
             panel { projectPicker }
+            if let catalog {
+                let choices = CodexChatReview.choices(in: catalog, connection: connection, projects: projects)
+                if !choices.isEmpty {
+                    panel { CodexRecentChatRows(choices: choices) { chooseReview($0, in: catalog) } }
+                }
+            }
         } else {
             // Preserve one scrollable form at compact widths while keeping the chat list
             // and the destination visible together on a desktop.
@@ -278,12 +302,14 @@ struct CodexProjectImportView: View {
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1).allowsHitTesting(false) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line.opacity(0.65), lineWidth: 0.75).allowsHitTesting(false) }
     }
 
     private var chatAndProject: some View {
         VStack(alignment: .leading, spacing: 12) {
             projectPicker
+            Divider()
+            datePicker
             Divider()
             chatPicker
         }
@@ -292,8 +318,6 @@ struct CodexProjectImportView: View {
     private var options: some View {
         VStack(alignment: .leading, spacing: 12) {
             destinationPicker
-            Divider()
-            datePicker
             if nittyGrittyEnabled {
                 Divider()
                 fileTypesPicker
@@ -334,6 +358,12 @@ struct CodexProjectImportView: View {
                     }
                 }
             }
+            if let workspace {
+                Text(verbatim: (workspace as NSString).abbreviatingWithTildeInPath)
+                    .daBinFont(11).foregroundStyle(Palette.muted).lineLimit(2).truncationMode(.middle)
+                    .help(workspace).accessibilityLabel("Source workspace")
+                    .accessibilityValue(workspace).accessibilityIdentifier("codex-project-workspace-path")
+            }
             Button("Choose workspace folder…", action: chooseWorkspace)
                 .buttonStyle(.link).daBinFont(12).accessibilityIdentifier("codex-project-workspace-folder")
         }
@@ -373,29 +403,41 @@ struct CodexProjectImportView: View {
                     Text(message).daBinFont(12).foregroundStyle(Palette.task)
                 }
             }
+            destinationReview
         }
     }
 
+    private var destinationReview: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let workspace, !selectedDestination.isEmpty {
+                Label(name(for: workspace) + " → " + selectedDestination, systemImage: "arrow.triangle.branch")
+                    .daBinFont(12, weight: .medium).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("codex-project-mapping-review")
+            }
+            if destinationContextConflict, let existingDestination, let preferredDestination {
+                Text("Already connected to \(existingDestination). Your current project, \(preferredDestination), won’t replace it unless you change the destination.")
+                    .foregroundStyle(Palette.task)
+                    .accessibilityIdentifier("codex-project-destination-conflict")
+            }
+            if hasExistingMapping, !selectedDestination.isEmpty,
+               (existingDestination ?? "").caseInsensitiveCompare(selectedDestination) != .orderedSame {
+                Text("Existing captures keep their projects (currently \(existingDestination ?? "Unfiled")); future imports go to \(selectedDestination).")
+                    .accessibilityIdentifier("codex-project-destination-change")
+            } else {
+                Text("Each Codex project connects to one DaBin project.")
+            }
+        }
+        .daBinFont(12).foregroundStyle(Palette.muted)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var datePicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Date range").daBinFont(13, weight: .semibold)
-            optionMenu("Date range", value: draft.dates.label(for: draft.dates.period), symbol: "calendar",
-                       identifier: "codex-project-date-mode") {
-                ForEach(CodexImportDates.Period.allCases, id: \.self) { period in
-                    Button { draft.dates.select(period) } label: {
-                        optionLabel(draft.dates.label(for: period), selected: period == draft.dates.period)
-                    }
-                }
-            }
-            if draft.dates.period == .custom {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) { dayFields }
-                    VStack(alignment: .leading, spacing: 6) { dayFields }
-                }
-            }
-            Text(draft.dates.detail).daBinFont(12).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("codex-project-date-detail")
+        VStack(alignment: .leading, spacing: 5) {
+            AIImportDatePicker(selection: $draft.dates, allowsFuture: true,
+                idPrefix: "codex-project-date", floatsInBoard: close == nil)
+            Text("Imports only exchanges in these dates. File types limit file cards; completed chats without files are included too.")
+                .daBinFont(11).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("codex-project-file-scope-help")
         }
     }
 
@@ -412,29 +454,25 @@ struct CodexProjectImportView: View {
         else { Text(verbatim: text) }
     }
 
-    @ViewBuilder private var dayFields: some View {
-        DaBinDateField(title: "From", selection: Binding(get: { draft.dates.since ?? .now }, set: { draft.dates.setFirstDay($0) }),
-                       id: "codex-project-date-from", floatsInBoard: close == nil)
-        DaBinDateField(title: "Through", selection: Binding(get: { draft.dates.lastDay ?? .now }, set: { draft.dates.setLastDay($0) }),
-                       id: "codex-project-date-through", floatsInBoard: close == nil)
-    }
-
     private var chatPicker: some View {
         let summary: String
-        if !draft.individual { summary = "All chats" }
+        if !draft.individual { summary = "All chats selected" }
         else if !draft.selected.isEmpty { summary = "\(draft.selected.count) selected" }
-        else { summary = canSaveEmptyChatSelection ? "Sync off for all chats" : "Choose chats…" }
+        else { summary = canSaveEmptyChatSelection ? "No chats selected · sync off" : "Choose chats…" }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Chats to import").daBinFont(13, weight: .semibold)
-                Spacer(minLength: 4)
-                Toggle("All chats", isOn: Binding(get: { !draft.individual }, set: { all in
-                    draft.individual = !all
-                    draft.choosingChats = !all
-                }))
-                .toggleStyle(.switch).controlSize(.small).daBinFont(12, weight: .medium)
-                .accessibilityIdentifier("codex-project-all-chats")
+            Text("Chats in this project").daBinFont(13, weight: .semibold)
+            Text("Read selected chats in DaBin, with delivered files linked to their prompts.")
+                .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("codex-project-chat-access-help")
+            Toggle(isOn: Binding(get: { !draft.individual }, set: { all in
+                draft.individual = !all
+                draft.choosingChats = true
+            })) {
+                Text("All current and future chats").daBinFont(12, weight: .medium)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .toggleStyle(.switch).controlSize(.small)
+            .accessibilityIdentifier("codex-project-all-chats")
             Button {
                 draft.choosingChats.toggle()
             } label: {
@@ -442,11 +480,11 @@ struct CodexProjectImportView: View {
             }
             .buttonStyle(.plain).accessibilityLabel("Choose which chats to import").accessibilityValue(summary)
             .accessibilityIdentifier("codex-project-choose-chats")
+            Text(draft.individual ? "Only selected chats are included. New chats stay off."
+                                 : "Includes new chats in this Codex project automatically.")
+                .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("codex-project-new-chat-policy")
             if draft.choosingChats { chatChoices }
-            if !draft.individual && draft.dates.until == nil {
-                Text("Includes new chats in this project.").daBinFont(12).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
@@ -455,10 +493,17 @@ struct CodexProjectImportView: View {
                          types: nittyGrittyEnabled ? fileTypeSelection : nil)
     }
 
+    private func exchangeCounts(_ inventory: CodexChatInventory) -> CodexChatInventory.ExchangeCounts {
+        inventory.exchangeCounts(since: draft.dates.effectiveStart, until: draft.dates.until)
+    }
+
     private func rowStatus(_ id: String) -> String? {
         guard let previewRequest, checkedRequest == previewRequest, let check = checks[id] else { return nil }
         switch check {
-        case .ready(let inventory): return counts(inventory).description
+        case .ready(let inventory):
+            let exchanges = exchangeCounts(inventory)
+            if exchanges.total > 0 && exchanges.matching == 0 { return "Outside the import date range" }
+            return "\(exchanges.matching) \(exchanges.matching == 1 ? "exchange" : "exchanges") · " + counts(inventory).description
         case .unreadable: return "Couldn’t check this chat"
         }
     }
@@ -482,10 +527,10 @@ struct CodexProjectImportView: View {
     private var footerActions: some View {
         HStack(spacing: 8) {
             Button("Cancel") { closeImport() }
-                .buttonStyle(CodexImportActionStyle()).keyboardShortcut(.cancelAction)
+                .buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("codex-project-cancel")
             Button(actionTitle, action: submit)
-                .buttonStyle(CodexImportActionStyle(prominent: true))
+                .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
                 .accessibilityIdentifier("codex-project-confirm")
@@ -535,6 +580,12 @@ struct CodexProjectImportView: View {
             guard case .ready(let inventory) = check else { return nil }
             return counts(inventory)
         }
+        let exchanges = selectedChecks.compactMap { check -> CodexChatInventory.ExchangeCounts? in
+            guard case .ready(let inventory) = check else { return nil }
+            return exchangeCounts(inventory)
+        }
+        let matchingChats = exchanges.filter { $0.matching > 0 }.count
+        let matchingExchanges = exchanges.reduce(0) { $0 + $1.matching }
         let producing = ready.filter { $0.inDateRange > 0 }.count
         let match = ready.reduce(0) { $0 + $1.matching }
         let moves = current ? workspace.flatMap { completedMovedScans[$0] } : nil
@@ -544,17 +595,19 @@ struct CodexProjectImportView: View {
         let checking = selectedChecks.count + unresolved < ids.count || (!draft.individual && moves == nil)
         return VStack(alignment: .leading, spacing: 3) {
             if draft.dates.period == .future && draft.dates.since == nil {
-                Text("Future file deliveries")
+                Text("Future exchanges")
             } else if checking {
-                Text(match == 0 ? "Checking for files…" : "\(match) matching so far")
-            } else if !ready.isEmpty {
-                Text(match == 1 ? "1 matching file card" : "\(match) matching file cards")
+                Text("Checking exchanges…")
+            } else if !exchanges.isEmpty {
+                Text("\(matchingChats) \(matchingChats == 1 ? "chat" : "chats") · \(matchingExchanges) \(matchingExchanges == 1 ? "completed exchange" : "completed exchanges") in these dates")
+                    .accessibilityIdentifier("codex-project-exchange-date-summary")
             } else if unreadable > 0 {
-                Text("Couldn’t verify matching files")
+                Text("Couldn’t verify matching exchanges")
             } else {
-                Text("No matching file cards yet")
+                Text("No completed exchanges in these dates")
             }
             VStack(alignment: .leading, spacing: 3) {
+                Text(match == 1 ? "1 matching file card" : "\(match) matching file cards")
                 if !ids.isEmpty {
                     Text(draft.dates.period == .all ? "\(ready.count) of \(ids.count) chats checked · \(producing) with deliverables"
                          : "\(ready.count) of \(ids.count) chats checked · \(producing) with files in this time frame")
@@ -568,7 +621,7 @@ struct CodexProjectImportView: View {
                 } else if !checking && match == 0 && !ready.isEmpty && draft.dates.period != .future {
                     let recovery = producing > 0 ? "Choose a different file type."
                         : ready.contains { $0.total > 0 } ? "Extend the date range."
-                        : "Choose a chat that delivered files."
+                        : "Read selected conversations in Projects → AI chats. File cards appear when files are delivered."
                     Text(recovery)
                 }
                 Text(selectedDestination.isEmpty ? syncDescription : selectedDestination + " · " + syncDescription)
@@ -584,7 +637,17 @@ struct CodexProjectImportView: View {
 
     private var chatChoices: some View {
         let search = draft.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = chats.filter { search.isEmpty || $0.title.localizedStandardContains(search) }
+        let visible = chats.filter { chat in
+            guard search.isEmpty || chat.title.localizedStandardContains(search) else { return false }
+            // Keep selected chats editable even if a narrower range currently
+            // contains none of their exchanges. A new connection does not offer
+            // a known out-of-range chat as though it will be imported.
+            guard draft.individual, draft.dates.until != nil, !draft.selected.contains(chat.id),
+                  previewRequest != nil, checkedRequest == previewRequest,
+                  case .ready(let inventory) = checks[chat.id] else { return true }
+            let exchanges = exchangeCounts(inventory)
+            return exchanges.total == 0 || exchanges.matching > 0
+        }
         let unavailable = draft.selected.subtracting(chats.map(\.id))
         let movedScan = previewRequest != nil && checkedRequest == previewRequest
             ? workspace.flatMap { completedMovedScans[$0] } : nil
@@ -607,9 +670,9 @@ struct CodexProjectImportView: View {
                 Text("No chats here yet. Turn on All chats to include future work.")
                     .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if visible.isEmpty {
-                Text("No matching chats.").daBinFont(12).foregroundStyle(Palette.muted)
+                Text("No chats match this search and date range.").daBinFont(12).foregroundStyle(Palette.muted)
             } else {
-                Text("Choose \(actionTitle) to apply chat settings. Sync follows the automatic sync switch and date range.")
+                Text("Choose \(actionTitle) to apply the selection.")
                     .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("codex-project-chat-sync-help")
                 if !draft.individual {
@@ -647,12 +710,12 @@ struct CodexProjectImportView: View {
                 }
                 if enabled { draft.selected.insert(chat.id) } else { draft.selected.remove(chat.id) }
             })) {
-                Text(syncing ? "Sync on" : "Sync off")
+                Text(syncing ? "Selected" : "Not selected")
                     .daBinFont(12, weight: .medium)
                     .frame(minWidth: textSize.points(51), alignment: .trailing)
             }
             .toggleStyle(.switch).controlSize(.small).fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel(Text(verbatim: "Sync " + chat.title))
+            .accessibilityLabel(Text(verbatim: "Include chat " + chat.title))
             .accessibilityValue(syncing ? "On" : "Off")
             .accessibilityIdentifier("codex-project-chat-" + chat.id)
         }
@@ -770,17 +833,40 @@ struct CodexProjectImportView: View {
         }
         let saved = connection?.projects?.first { $0.workspace == path }
         let legacy = connection?.projects == nil && connection?.workspace == path
-        let suggested = saved?.destination ?? (legacy ? legacyDestination : nil) ?? name(for: path)
         let newSelection = saved == nil && !legacy
+        let suggested = saved?.destination ?? (legacy ? legacyDestination : nil)
+            ?? (newSelection ? preferredDestination : nil) ?? name(for: path)
         draft = ProjectDraft(
             individual: saved.map { $0.threadIDs != nil } ?? !legacy,
             selected: saved?.threadIDs ?? [],
             destination: projects.first { $0.caseInsensitiveCompare(suggested) == .orderedSame },
             newName: suggested,
-            dates: CodexImportDates(since: saved?.since ?? (legacy ? connection?.since : nil), until: saved?.until),
+            dates: AIImportDates(since: saved?.since ?? (legacy ? connection?.since : nil), until: saved?.until),
             choosingChats: newSelection || showChatsOnOpen,
             selectedTypes: saved?.fileTypes ?? (nittyGrittyEnabled && newSelection ? [] : Set(AIWorkFileType.allCases)),
             editingTypes: nittyGrittyEnabled && newSelection)
+    }
+
+    private func chooseReview(_ review: CodexChatReview, in catalog: CodexProjectCatalog) {
+        let source = catalog.projects.first { $0.workspace == review.workspace }
+        guard source?.chats.contains(where: { $0.id == review.chat.id }) == true else {
+            error = "This chat is no longer in the source folder. Choose another chat to review."
+            return
+        }
+        choose(review.workspace)
+        guard draft.individual else { return }
+        draft.selected.insert(review.chat.id)
+        draft.choosingChats = true
+        guard let source, !hasExistingMapping else { return }
+        // Verify a suggested name against the complete catalog. Two different
+        // source paths can have the same folder name.
+        if CodexChatReview.matchingWorkspace(in: catalog, for: source.name) == nil {
+            draft.destination = nil
+            draft.newName = ""
+        } else if let destination = review.destination, projects.contains(destination) {
+            draft.destination = destination
+            draft.newName = destination
+        }
     }
 
     private func refresh() {
@@ -823,13 +909,21 @@ struct CodexProjectImportView: View {
             guard revision == attempts else { return }
             catalog = result
             if workspace == nil {
-                let preferred = lastWorkspaceByFolder[sourcePath] ?? (didChangeFolder ? nil : preferredWorkspace)
-                if let preferred, workspaces.contains(preferred) {
-                    choose(preferred)
-                } else if result.projects.count == 1 {
-                    choose(result.projects.first?.workspace)
-                } else if workspaces.count == 1 {
-                    choose(workspaces.first)
+                if let initialReview, !didChangeFolder, !handledInitialReview {
+                    handledInitialReview = true
+                    chooseReview(initialReview, in: result)
+                } else {
+                    let preferred = lastWorkspaceByFolder[sourcePath] ?? (didChangeFolder ? nil : preferredWorkspace)
+                    if let preferred, workspaces.contains(preferred) {
+                        choose(preferred)
+                    } else if !didChangeFolder, let preferredDestination,
+                              let match = CodexChatReview.matchingWorkspace(in: result, for: preferredDestination) {
+                        choose(match)
+                    } else if result.projects.count == 1 {
+                        choose(result.projects.first?.workspace)
+                    } else if workspaces.count == 1 {
+                        choose(workspaces.first)
+                    }
                 }
             }
             loadPhase = .ready
@@ -952,110 +1046,5 @@ struct CodexProjectImportView: View {
         if let window = NSApp.keyWindow?.attachedSheet ?? NSApp.keyWindow {
             panel.beginSheetModal(for: window, completionHandler: finish)
         } else { panel.begin(completionHandler: finish) }
-    }
-}
-
-private struct CodexImportActionStyle: ButtonStyle {
-    var prominent = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.isFocused) private var focused
-    @Environment(\.daBinAccent) private var accent
-
-    func makeBody(configuration: Configuration) -> some View {
-        let filled = prominent && enabled
-        configuration.label
-            .daBinFont(12, weight: .semibold)
-            .foregroundStyle(filled ? Palette.bubbleTabLabel : enabled ? Palette.foreground : Palette.muted)
-            .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 32)
-            .background(filled ? Palette.bubbleTab : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if focused {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(accent, lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                }
-            }
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .contentShape(Rectangle())
-    }
-}
-
-/// A bounded selection is an absolute interval. Reopening it later preserves both
-/// instants, even when a preset originally supplied the dates.
-struct CodexImportDates {
-    enum Period: String, CaseIterable {
-        case all = "All dates", week = "Last 7 days", month = "Last 30 days", custom = "Custom range", future = "From now on"
-    }
-
-    private(set) var period: Period
-    private(set) var since: Date?
-    private(set) var until: Date?
-    var effectiveStart: Date? { period == .future ? since ?? .now : since }
-    var lastDay: Date? { until.map { $0.addingTimeInterval(-1) } }
-
-    init(since: Date? = nil, until: Date? = nil) {
-        self.since = since
-        self.until = until
-        period = until != nil ? .custom : since != nil ? .future : .all
-    }
-
-    func label(for choice: Period) -> String {
-        if choice == .future && period == .future && since != nil { return "Since connection" }
-        return choice.rawValue
-    }
-
-    var summary: String? {
-        if let since, let lastDay {
-            let formatter = DateIntervalFormatter()
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .none
-            return formatter.string(from: since, to: lastDay)
-        }
-        return since.map { "Since " + $0.formatted(date: .abbreviated, time: .shortened) }
-    }
-
-    var detail: String {
-        switch period {
-        case .all: return "Uses the date of the Codex exchange that produced each file."
-        case .future:
-            if let summary { return summary + " · New work continues to sync." }
-            return "Import file-producing exchanges from the time you save."
-        case .custom: return "Includes both dates. Exchanges after the end date are outside this import."
-        case .week, .month:
-            return (summary ?? "") + " · Fixed dates. Later exchanges are outside this import."
-        }
-    }
-
-    mutating func select(_ choice: Period, now: Date = .now, calendar: Calendar = .current) {
-        guard choice != period else { return }
-        let today = calendar.startOfDay(for: now)
-        switch choice {
-        case .all, .future:
-            since = nil
-            until = nil
-        case .week, .month:
-            guard let start = calendar.date(byAdding: .day, value: choice == .week ? -6 : -29, to: today),
-                  let end = calendar.dateInterval(of: .day, for: today)?.end else { return }
-            since = start
-            until = end
-        case .custom:
-            let start = calendar.startOfDay(for: since ?? today)
-            guard let end = calendar.dateInterval(of: .day, for: max(start, lastDay ?? today))?.end else { return }
-            since = start
-            until = end
-        }
-        period = choice
-    }
-
-    mutating func setFirstDay(_ day: Date, calendar: Calendar = .current) {
-        let start = calendar.startOfDay(for: day)
-        guard let end = calendar.dateInterval(of: .day, for: max(start, lastDay ?? day))?.end else { return }
-        since = start
-        until = end
-    }
-
-    mutating func setLastDay(_ day: Date, calendar: Calendar = .current) {
-        guard let interval = calendar.dateInterval(of: .day, for: day) else { return }
-        since = min(since ?? interval.start, interval.start)
-        until = interval.end
     }
 }

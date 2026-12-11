@@ -512,7 +512,14 @@ private final class ChromeFixtureMagnify: NSEvent {
             let settings = try await rect("board-settings")
             let record = try await rect("timeline-auto-capture")
             let create = try await rect("timeline-action-add")
-            let project = try await rect("Project, Juniper Coffee")
+            let projectControl = try await bubbleControl(in: host, named: "workspace-project-picker")
+            let project = bounds(of: projectControl)
+            let labelSelector = NSSelectorFromString("accessibilityLabel")
+            let projectLabel = projectControl.responds(to: labelSelector)
+                ? (projectControl.perform(labelSelector)?.takeUnretainedValue() as? String ?? "") : ""
+            try expect(projectLabel.contains("Project")
+                       && state.libraryProject.map({ projectLabel.contains($0) }) == true,
+                       "The stable project picker announces its current selected project: \(projectLabel)")
             try expect(contained(settings) && settings.minX >= search.maxX && abs(settings.midY - search.midY) <= 3
                        && settings.maxX > window.frame.maxX - 32 && abs(settings.midY - record.midY) > 20,
                        "Settings ends the Search row at \(window.frame.width) pt: \(settings), \(search)")
@@ -673,7 +680,9 @@ private final class ChromeFixtureMagnify: NSEvent {
         }
         guard let rightCard else { throw failure("Missing a capture in the second daily column") }
         try await pressBubbleControl(rightCard, in: host)
-        try await pressBubbleControl(DaBinMenuHeading.projectChoice.rawValue, in: host)
+        let captureID = String(rightCard.dropFirst("capture-more-".count))
+        try await pressBubbleControl("capture-menu-organize-" + captureID, in: host)
+        try await pressBubbleControl("capture-project-menu-" + captureID, in: host)
         func projectOption() async throws -> CGRect {
             bounds(of: try await bubbleControl(in: host, named: "Unfiled"))
         }
@@ -756,13 +765,50 @@ private final class ChromeFixtureMagnify: NSEvent {
         let addFrame = bounds(of: add)
         try expect(addFrame.width >= 28 && addFrame.height >= 28,
                    "The Plus orb keeps its full accessible target in the compact header")
+        let boardBeforeCalendar = win.frame
+        let visibleBeforeCalendar = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         try await pressBubbleControl("timeline-date", in: host)
-        let today = try await bubbleControl(in: host, named: "calendar-today")
-        try expect(win.frame.insetBy(dx: -1, dy: -1).contains(bounds(of: today)),
-                   "The bottom action fits on the compact board with the calendar open")
-        try await snap("calendar", host)
-        try await pressBubbleControl("calendar-today", in: host)
-        try expect(state.route == .daily && Calendar.current.isDateInToday(state.selectedDay), "Calendar chooses today in the same board")
+        // Date forms retain their natural calendar size in an owned native
+        // popover. They are no longer inline children of the compact board.
+        var calendarSurface: (NSWindow, NSView, NSObject)?
+        for _ in 0..<8 where calendarSurface == nil {
+            for candidate in NSApp.windows where candidate !== win && candidate.isVisible
+                && !visibleBeforeCalendar.contains(ObjectIdentifier(candidate)) {
+                guard let content = candidate.contentView,
+                      let today = try? await bubbleControl(in: content, named: "calendar-today") else { continue }
+                calendarSurface = (candidate, content, today)
+                break
+            }
+            if calendarSurface == nil { await settle(host) }
+        }
+        guard let (calendarWindow, calendarContent, today) = calendarSurface else {
+            throw failure("The date trigger must open its owned calendar surface with a Today action")
+        }
+        let calendarBounds = calendarWindow.convertToScreen(calendarContent.convert(calendarContent.bounds, to: nil))
+        let todayFrame = bounds(of: today)
+        let calendarGeometry: [String: Any] = [
+            "boardBefore": NSStringFromRect(boardBeforeCalendar), "boardAfter": NSStringFromRect(win.frame),
+            "calendarWindow": NSStringFromRect(calendarWindow.frame), "calendarContent": NSStringFromRect(calendarBounds),
+            "calendarLocalBounds": NSStringFromRect(calendarContent.bounds), "todayAXFrame": NSStringFromRect(todayFrame),
+            "todayAXType": String(describing: type(of: today)),
+            "boardUnchanged": win.frame == boardBeforeCalendar,
+            "todayContained": calendarBounds.insetBy(dx: -1, dy: -1).contains(todayFrame),
+            "todayHeightAtLeast32": todayFrame.height >= 32]
+        try JSONSerialization.data(withJSONObject: calendarGeometry, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent("bubble-calendar-geometry.json"))
+        try await snap("calendar", calendarContent)
+        print("Calendar geometry: \(calendarGeometry)")
+        try expect(win.frame == boardBeforeCalendar,
+                   "Opening the calendar preserves the board frame: before=\(boardBeforeCalendar), after=\(win.frame)")
+        try expect(!todayFrame.isEmpty && calendarBounds.insetBy(dx: -1, dy: -1).contains(todayFrame),
+                   "Today fits its actual calendar content: today=\(todayFrame), content=\(calendarBounds), window=\(calendarWindow.frame)")
+        try expect(todayFrame.height >= 32,
+                   "Today retains its shared 32-point target: frame=\(todayFrame), type=\(type(of: today))")
+        try await pressBubbleControl("calendar-today", in: calendarContent)
+        for _ in 0..<8 where calendarWindow.isVisible { await settle(host) }
+        try expect(state.route == .daily && Calendar.current.isDateInToday(state.selectedDay)
+                   && !calendarWindow.isVisible && win.frame == boardBeforeCalendar,
+                   "Today dismisses the calendar and selects its day without resizing the same board")
 
         try await pressBubbleControl("timeline-action-add", in: host)
         try await snap("new-capture-menu", host)

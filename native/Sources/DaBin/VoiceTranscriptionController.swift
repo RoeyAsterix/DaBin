@@ -23,7 +23,9 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
     @Published private(set) var availability: VoiceTranscriptionAvailability?
     @Published private(set) var progress: VoiceTranscriptionProgress?
     @Published private(set) var errorMessage: String?
+    @Published private var unavailableOriginalID: UUID?
     let modelsDirectory: URL
+    let meetingAssistant: MeetingAssistant
     private let store: CaptureStore
     private let service: VoiceTranscriptionService
     private var job: Task<Void, Never>?
@@ -39,6 +41,7 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
          modelsDirectory: URL? = nil) {
         self.store = store
         self.service = service
+        meetingAssistant = MeetingAssistant(store: store)
         self.modelsDirectory = modelsDirectory ?? store.root.appendingPathComponent("VoiceModels", isDirectory: true)
     }
 
@@ -52,6 +55,10 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
         return work
     }
     func isTranscribing(_ capture: Capture) -> Bool { activity == .transcribing(capture.id) }
+
+    func hasUnavailableOriginal(for capture: Capture) -> Bool {
+        unavailableOriginalID == capture.id
+    }
 
     func refreshAvailability() async {
         guard activity == .idle else { return }
@@ -113,9 +120,14 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
     }
 
     @discardableResult
-    func transcribe(_ capture: Capture) -> WorkIdentity? {
+    func transcribe(_ capture: Capture, installHebrewModel: Bool = false) -> WorkIdentity? {
         guard activity == .idle, var metadata = capture.voiceMetadata,
-              capture.deletedAt == nil, let original = store.managedURL(for: capture) else { return nil }
+              capture.deletedAt == nil else { return nil }
+        guard let original = store.managedURL(for: capture) else {
+            unavailableOriginalID = capture.id
+            return nil
+        }
+        if unavailableOriginalID == capture.id { unavailableOriginalID = nil }
         // Do not discard a corrected transcript until a complete replacement
         // has been returned and durably saved.
         let priorRefresh = availabilityRefresh
@@ -134,19 +146,30 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
             guard let capture else { return }
             do {
                 try await finishAvailabilityRefresh(priorRefresh)
-                let current = await service.availability(modelsAt: modelsDirectory)
-                try Task.checkCancellation()
-                availability = current
-                guard current.helperAvailable && current.speechModelsReady else {
-                    throw VoiceTranscriptionFailure(code: "models_missing",
-                        message: "Download the English speech model to transcribe locally. Your recording is already saved.")
+                let language = metadata.meeting?.language ?? .english
+                let result: VoiceTranscriptionResult
+                if language == .hebrew {
+                    result = try await MeetingHebrewTranscription.transcribe(original, duration: metadata.duration,
+                                                                             installModel: installHebrewModel)
+                } else {
+                    let current = await service.availability(modelsAt: modelsDirectory)
+                    try Task.checkCancellation()
+                    availability = current
+                    guard current.helperAvailable && current.speechModelsReady else {
+                        throw VoiceTranscriptionFailure(code: "models_missing",
+                            message: "Download the English speech model to transcribe locally. Your recording is already saved.")
+                    }
+                    result = try await service.transcribe(audioURL: original, modelsAt: modelsDirectory,
+                        detectSpeakers: current.supportsSpeakers && current.speakerModelsReady,
+                        progress: progressHandler(token: token))
                 }
-                let result = try await service.transcribe(audioURL: original, modelsAt: modelsDirectory,
-                    detectSpeakers: current.supportsSpeakers && current.speakerModelsReady,
-                    progress: progressHandler(token: token))
                 try Task.checkCancellation()
                 guard generation == token, capture.deletedAt == nil,
                       var latest = capture.voiceMetadata else { return }
+                if latest.editedTranscript == nil, latest.meeting?.recap != nil,
+                   latest.transcript != result.text || latest.segments != result.segments {
+                    latest.meeting?.recapNeedsRefresh = true
+                }
                 latest.transcript = result.text
                 latest.segments = result.segments
                 latest.diarizationPerformed = result.diarizationPerformed
@@ -155,6 +178,7 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
                 latest.warnings = result.warnings.prefix(20).map { String($0.prefix(4_000)) }
                 // Existing manual edits remain the searchable, displayed text.
                 try store.updateVoiceMetadata(latest, for: capture)
+                meetingAssistant.queueRecap(for: capture)
             } catch {
                 guard generation == token else { return }
                 let cancelled = Task.isCancelled || error is CancellationError
@@ -206,8 +230,12 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
         guard text.count <= ContentTextExtractor.maximumCharacters else {
             throw CaptureStoreError.invalidOriginal("The transcript is too long to save.")
         }
+        if metadata.meeting?.recap != nil, text != metadata.searchableText {
+            metadata.meeting?.recapNeedsRefresh = true
+        }
         metadata.editedTranscript = text
         try store.updateVoiceMetadata(metadata, for: capture)
+        if metadata.meeting?.recap == nil { meetingAssistant.queueRecap(for: capture) }
     }
 
     private func finishJob(generation token: UUID) {

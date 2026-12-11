@@ -7,7 +7,6 @@ struct CaptionTitleEditor: View {
     @ObservedObject var draft: CaptureDraft
     let fontSize: CGFloat
     @Environment(\.daBinAccent) private var accent
-    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @State private var isFocused = false
 
     private var title: Binding<String> {
@@ -30,9 +29,9 @@ struct CaptionTitleEditor: View {
                 .background(NavigationEditorRegion(target: .detailTitle))
             Button { isFocused = true } label: {
                 Image(systemName: "pencil")
-                    .frame(width: 32, height: 32)
-                    .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb) } }
-                    .contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(Circle()) : AnyShape(Rectangle()))
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(isFocused ? accent : Palette.muted)
@@ -40,15 +39,9 @@ struct CaptionTitleEditor: View {
             .accessibilityIdentifier("caption-title-edit")
             .buddyHelp("Edit caption title")
         }
-        .padding(workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .control) : EdgeInsets())
-        .background {
-            if workspaceStyle.usesRoundedSurfaces {
-                DaBinBubbleSurface(tint: accent, role: .control, highlighted: isFocused)
-                    .modifier(BubbleCardMotionModifier(completed: false, task: false))
-            }
-        }
+        .padding(.vertical, 2)
         .overlay(alignment: .bottom) {
-            if isFocused && workspaceStyle == .classic {
+            if isFocused {
                 Rectangle().fill(accent.opacity(0.6)).frame(height: 1).allowsHitTesting(false)
             }
         }

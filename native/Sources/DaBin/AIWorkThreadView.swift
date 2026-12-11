@@ -120,6 +120,7 @@ final class AIWorkThreadHistory {
     }
     let turns: [Turn]
     let related: [RelatedThread]
+    private(set) lazy var files = turns.flatMap(\.members).filter { $0.aiWork?.path != nil }
     private let turnIndices: [String: Int]
     private(set) lazy var savedChatContext = projectSavedChatContext()
 

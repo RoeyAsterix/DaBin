@@ -66,6 +66,29 @@ import SwiftUI
 }
 
 /// Public accessibility selectors, restricted to controls in our own windows.
+@MainActor private struct WorkspaceFileSurface: View {
+    enum Location: String, CaseIterable { case explorer, workspace, search }
+    let state: AppState
+    let capture: Capture
+    let location: Location
+    @FocusState private var explorerFocus: UUID?
+    @FocusState private var searchFocus: String?
+
+    @ViewBuilder var body: some View {
+        switch location {
+        case .explorer:
+            ExplorerCaptureRow(state: state, workspace: state.workspace, capture: capture, focus: $explorerFocus) {
+                state.workspace.selectedCaptureID = capture.id
+            }
+        case .workspace:
+            WorkspaceItemCard(state: state, workspace: state.workspace, capture: capture)
+        case .search:
+            SearchResultCard(state: state, item: .capture(SearchEntry(capture: capture, isMatch: true, indexedTextMatch: nil)),
+                             expanded: true, focus: $searchFocus)
+        }
+    }
+}
+
 @MainActor private struct CollectionAXNode {
     let object: NSObject
     private func value(_ name: String) -> Any? {
@@ -386,6 +409,26 @@ import SwiftUI
         let deadline = ProcessInfo.processInfo.systemUptime + 2
     }
 
+    private static func click(_ target: CollectionAXNode, in view: NSView, window: NSWindow) async throws {
+        let frame = target.interactionFrame
+        try expect(!frame.isEmpty && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                   "The pointer target belongs to the fixture window")
+        let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+        let stamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: stamp,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: stamp + 0.02,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
+            throw failure("Cannot create owned card click")
+        }
+        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == window.windowNumber, "Mouse release belongs only to its fixture")
+            window.sendEvent(remaining)
+        }
+        await settle(view)
+    }
+
     private static func collectionMenu(_ view: NSView, window: NSWindow, id: String, containing title: String) async throws -> NSMenu {
         let target = try await find(view, id: id)
         try expect(target.interactionFrame.width >= 31.5 && target.interactionFrame.height >= 31.5,
@@ -409,20 +452,7 @@ import SwiftUI
         }
         RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .eventTracking)
         defer { timer.invalidate(); NotificationCenter.default.removeObserver(observer) }
-        let point = window.convertPoint(fromScreen: NSPoint(x: target.interactionFrame.midX, y: target.interactionFrame.midY))
-        let stamp = ProcessInfo.processInfo.systemUptime
-        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: stamp,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
-              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: stamp + 0.02,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
-            throw failure("Cannot create owned collection menu click")
-        }
-        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
-        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-            try expect(remaining.windowNumber == window.windowNumber, "Collection mouse release belongs only to its fixture")
-            window.sendEvent(remaining)
-        }
-        await settle(view)
+        try await click(target, in: view, window: window)
         guard let menu = probe.menus.first(where: { $0.items.contains { $0.title == title } }) else {
             throw failure("Actual collection overflow must expose \(title)")
         }
@@ -635,6 +665,406 @@ import SwiftUI
         return result
     }
 
+    /// Day uses CaptureRow's preview-led branch, unlike the weekly collection
+    /// summary. Selection must stay above the media without covering its pixels.
+    private static func checkCompactCaptionSelection(output: URL) async throws {
+        // This cohort must not enter the independent collection suite's saved
+        // identity set: expansion there is required to create/delete nothing.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCaptionSelectionQA-\(UUID().uuidString)")
+        let suite = "DaBinCaptionSelectionQA.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let previews = PreviewService(store: store, defaults: defaults)
+        let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+            pasteboardProvider: { fatalError("Caption selection QA must not read the clipboard") }, sourceApplicationProvider: { nil })
+        let state = AppState(store: store, previews: previews, reminders: ReminderService(store: store, client: CollectionFixtureReminders()),
+            robotPlacement: RobotPlacementSettings(defaults: nil), autoCapture: auto,
+            captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Caption selection QA must not copy personal data") }),
+            quickAccessSettings: QuickAccessSettings(defaults: nil))
+        defer {
+            state.shutdownNotificationPresentation(); state.focusSessions.shutdown()
+            previews.shutdown(); auto.shutdown(); store.cancelArchiveRepair()
+        }
+        let png = try fixturePNG(index: 0)
+        let image = try await state.store.importData(png, filename: "Fictional selection poster.png", projectName: "Card selection")
+        let page = NSTextField(labelWithString: "Fictional contract proof")
+        page.frame = NSRect(x: 0, y: 0, width: 360, height: 240)
+        let pdf = try await state.store.importData(page.dataWithPDF(inside: page.bounds), filename: "Fictional contract proof.pdf", projectName: "Card selection")
+        let text = try state.store.createNote(text: "Check the final artwork and send the client a proof.", projectName: "Card selection")
+        for capture in [image, pdf] {
+            guard let thumbnail = await PreviewService.writeThumbnail(png, root: state.store.root, id: capture.id) else {
+                throw failure("The caption selection fixture needs its own local thumbnail")
+            }
+            capture.thumbnailRelativePath = thumbnail; capture.previewState = "ready"
+            try state.store.save(captures: [capture])
+        }
+        let captures = [image, pdf, text]
+        let before = try immutableSnapshots(captures, allowingPresentation: false)
+        let bytes = try originalBytes(captures, store: state.store)
+        let cases: [(WorkspaceStyle, CGFloat, Bool)] = [(.orbit, 320, false), (.orbit, 400, true), (.orbit, 760, true),
+                                                       (.devin, 400, true), (.devin, 760, false),
+                                                       (.bubble, 320, false), (.bubble, 760, true),
+                                                       (.classic, 320, false), (.classic, 760, true)]
+        for (style, width, dark) in cases {
+            let cards = VStack(alignment: .leading, spacing: 12) {
+                ForEach(captures) { capture in
+                    CaptureRow(state: state, capture: capture, featured: false, compactCaptionLayout: true)
+                }
+            }.environment(\.daBinWorkspaceStyle, style)
+            try await withCard(cards, width: width, dark: dark) { view, window in
+                for capture in captures {
+                    let id = capture.id.uuidString
+                    let card = try await find(view, id: "capture-card-" + id)
+                    let select = try await find(view, id: "caption-select-" + id)
+                    try expect(select.interactionFrame.width >= 31.5 && select.interactionFrame.height >= 31.5,
+                               "Every caption keeps its 32-point selection target")
+                    try expect(card.frame.insetBy(dx: -1, dy: -1).contains(select.frame)
+                        && select.frame.minX - card.frame.minX <= 24 && card.frame.maxY - select.frame.maxY <= 24,
+                               "Image, PDF and text selectors sit at the card's upper-left corner in \(style.title)")
+                    var previewBeforeSelection: NSRect?
+                    if capture.kind == .image || capture.kind == .pdf {
+                        _ = try await find(view, id: "card-media-ready-" + id)
+                        let media = try await find(view, id: "card-media-open-" + id)
+                        let title = try await find(view, id: "caption-file-identity-" + id)
+                        let receipt = try await find(view, id: "capture-project-priority-" + id)
+                        try expect(select.frame.minY >= media.frame.maxY + 2 && title.frame.maxY <= media.frame.minY - 2,
+                                   "The selector stays above the full preview and the filename appears below it")
+                        try expect(!title.frame.intersects(receipt.frame) && card.frame.insetBy(dx: -1, dy: -1).contains(title.frame),
+                                   "The filename and receipt each have a distinct readable frame")
+                        // The image and PDF fixtures share a 600 × 420 thumbnail.
+                        // A wide card centers it once it reaches the 230-point height limit.
+                        let inset = style.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .card).leading : 8
+                        let expectedWidth = min(card.frame.width - 2 * inset, 230 * 600.0 / 420)
+                        let hit = media.interactionFrame
+                        try expect(expectedWidth > 0 && abs(hit.width - expectedWidth) <= 2
+                            && abs(hit.height - expectedWidth * 420 / 600) <= 2
+                            && abs(hit.midX - card.frame.midX) <= 2,
+                            "The \(style.title) \(Int(width))-point card centers its fitted preview: expected width \(expectedWidth), hit \(hit), card \(card.frame)")
+                        previewBeforeSelection = hit.offsetBy(dx: -card.frame.minX, dy: -card.frame.minY)
+                        try expect(receipt.frame.maxY <= media.frame.minY - 2,
+                                   "Project, date and time stay in the receipt below the preview")
+                    }
+                    let route = state.route
+                    try expect(select.press(), "The top-left selector is a real independent action")
+                    await settle(view)
+                    let selected = try await find(view, id: "caption-select-" + id)
+                    try expect(selected.valueText == "Selected" && state.route == route,
+                               "Selection changes the selection state without opening or editing the card")
+                    if let before = previewBeforeSelection {
+                        let selectedCard = try await find(view, id: "capture-card-" + id)
+                        let selectedMedia = try await find(view, id: "card-media-open-" + id)
+                        let after = selectedMedia.interactionFrame.offsetBy(dx: -selectedCard.frame.minX, dy: -selectedCard.frame.minY)
+                        try expect(abs(before.minX - after.minX) <= 1 && abs(before.minY - after.minY) <= 1
+                            && abs(before.width - after.width) <= 1 && abs(before.height - after.height) <= 1,
+                            "Selecting the card preserves the preview's hit area and position: before \(before), after \(after)")
+                    }
+                    try expect(selected.press(), "The same target also deselects the card")
+                    await settle(view)
+                    let deselected = try await find(view, id: "caption-select-" + id)
+                    try expect(deselected.valueText == "Not selected",
+                               "Deselect restores the original state")
+                    _ = try await find(view, id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+                    _ = try await find(view, id: "capture-trash-" + id)
+                    _ = try await find(view, id: "capture-more-" + id)
+                }
+                _ = try await snapshot(view, window: window,
+                    to: output.appendingPathComponent("caption-select-top-left-\(style.rawValue)-\(Int(width))-\(dark ? "dark" : "light")@2x.png"))
+            }
+        }
+        try expect(try immutableSnapshots(captures, allowingPresentation: false) == before,
+                   "Selection and responsive layout do not mutate image, PDF or text records")
+        try expect(try originalBytes(captures, store: state.store) == bytes,
+                   "Selection keeps every original and thumbnail byte unchanged")
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try expect(Set(reopened.captures.map(\.id)) == Set(captures.map(\.id)),
+                   "The isolated selection cohort creates or deletes no captures during interaction")
+        try await checkGoogleWorkspaceCards(state: state, output: output)
+    }
+
+    private static func briefThumbnail() throws -> Data {
+        let size = NSSize(width: 600, height: 360)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
+        NSColor(srgbRed: 0.92, green: 0.10, blue: 0.53, alpha: 1).setFill()
+        NSBezierPath(rect: NSRect(x: 38, y: 274, width: 100, height: 15)).fill()
+        func line(_ text: String, y: CGFloat, size: CGFloat, bold: Bool = false) {
+            (text as NSString).draw(at: NSPoint(x: 38, y: y), withAttributes: [
+                .font: NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular),
+                .foregroundColor: NSColor(srgbRed: 0.15, green: 0.18, blue: 0.22, alpha: 1)
+            ])
+        }
+        line("Fictional brand review", y: 302, size: 16)
+        line("Review brief", y: 203, size: 42, bold: true)
+        line("Revise the launch materials for client review.", y: 153, size: 20)
+        line("Deliverables", y: 91, size: 17, bold: true)
+        line("Homepage · Product overview · Direction deck", y: 58, size: 17)
+        image.unlockFocus()
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else { throw failure("Could not draw the fixture brief") }
+        return png
+    }
+
+    private static func slideThumbnail() throws -> Data {
+        let size = NSSize(width: 800, height: 450)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor(srgbRed: 0.07, green: 0.18, blue: 0.23, alpha: 1).setFill()
+        NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
+        NSColor(srgbRed: 0.22, green: 0.60, blue: 0.66, alpha: 1).setFill()
+        NSBezierPath(rect: NSRect(x: 478, y: 0, width: 322, height: 450)).fill()
+        NSColor(srgbRed: 1, green: 0.73, blue: 0.24, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 559, y: 192, width: 198, height: 198)).fill()
+        let coast = NSBezierPath()
+        coast.move(to: NSPoint(x: 478, y: 72))
+        coast.curve(to: NSPoint(x: 800, y: 201), controlPoint1: NSPoint(x: 616, y: 210), controlPoint2: NSPoint(x: 690, y: 105))
+        coast.line(to: NSPoint(x: 800, y: 0)); coast.line(to: NSPoint(x: 478, y: 0)); coast.close()
+        NSColor(srgbRed: 0.12, green: 0.32, blue: 0.35, alpha: 1).setFill(); coast.fill()
+        func line(_ text: String, y: CGFloat, font: NSFont, color: NSColor = .white) {
+            (text as NSString).draw(at: NSPoint(x: 42, y: y), withAttributes: [.font: font, .foregroundColor: color])
+        }
+        line("FIELDWORK STUDIO", y: 378, font: .systemFont(ofSize: 16, weight: .semibold))
+        line("Coastal", y: 226, font: .systemFont(ofSize: 68, weight: .semibold))
+        line("field guide", y: 149, font: .systemFont(ofSize: 68, weight: .semibold))
+        line("Visual direction · Spring collection", y: 68, font: .systemFont(ofSize: 20))
+        image.unlockFocus()
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else { throw failure("Could not draw the fixture slide") }
+        return png
+    }
+
+    private static func checkGoogleWorkspaceCards(state: AppState, output: URL) async throws {
+        let output = ProcessInfo.processInfo.environment["DABIN_GOOGLE_CARD_QA_OUTPUT"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? output.appendingPathComponent("google-workspace")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let project = "Fictional brand review"
+        try state.workspace.createProject(name: project, colorHex: "745BC0")
+        let examples = [
+            ("Google Docs", "Review brief", "document/d/brief/edit?tab=t.3#heading=h.review"),
+            ("Google Sheets", "Launch budget", "spreadsheets/d/budget/edit?resourcekey=0-a%2Bb#gid=741"),
+            ("Google Slides", "Direction deck", "presentation/d/deck/edit?slide=id.p8#slide=id.p8")
+        ]
+        var items: [(capture: Capture, product: String, url: String)] = []
+        for (product, title, path) in examples {
+            let url = "https://docs.google.com/" + path
+            let capture = try state.store.capture(text: url, projectName: project)[0]
+            capture.title = title; capture.hasCustomTitle = true
+            if product == "Google Docs" {
+                guard let saved = await PreviewService.writeThumbnail(try briefThumbnail(), root: state.store.root, id: capture.id) else {
+                    throw failure("Could not create the local Docs thumbnail")
+                }
+                capture.thumbnailRelativePath = saved; capture.previewState = "ready"
+            }
+            try state.store.save(captures: [capture])
+            items.append((capture, product, url))
+        }
+        let captured = items.map(\.capture)
+        let originals = try originalBytes(captured, store: state.store)
+        let originalRecords = try immutableSnapshots(captured, allowingPresentation: false)
+        var opened: [String] = []
+        let opener = OpenURLAction { url in opened.append(url.absoluteString); return .handled }
+
+        for example in items {
+            let id = example.capture.id.uuidString
+            for width in [CGFloat(320), 660] {
+                state.route = .inbox; state.selectedCapture = nil
+                let style: WorkspaceStyle = width == 320 ? .orbit : .devin
+                let card = CaptureRow(state: state, capture: example.capture, featured: false, compactCaptionLayout: true)
+                    .environment(\.daBinWorkspaceStyle, style).environment(\.openURL, opener)
+                try await withCard(card, width: width, dark: style == .devin) { view, window in
+                    let button = try await find(view, id: "google-workspace-open-" + id)
+                    let title = try await find(view, id: "caption-file-identity-" + id)
+                    let select = try await find(view, id: "caption-select-" + id)
+                    let controls = [CaptureCopyButton.accessibilityIdentifier(for: [example.capture]), "capture-more-" + id, "capture-trash-" + id]
+                    try expect(button.label.contains(example.product) && title.label.contains(example.capture.title),
+                               "The preview names its Google product and the separate title names the saved card")
+                    try expect(button.frame.width > 30 && button.frame.height > 30 && !button.frame.intersects(title.frame),
+                               "Google preview and local detail use separate readable hit areas")
+                    for controlID in controls {
+                        let control = try await find(view, id: controlID)
+                        try expect(control.frame.width > 0 && !button.frame.intersects(control.frame),
+                                   "\(controlID) stays available outside the external action")
+                    }
+                    let name = example.product.replacingOccurrences(of: "Google ", with: "").lowercased()
+                    _ = try await snapshot(view, window: window, to: output.appendingPathComponent("caption-\(name)-\(Int(width))@2x.png"))
+                    let rect = view.convert(window.convertFromScreen(button.frame), from: nil).integral
+                    let bitmap = try render(view, in: rect)
+                    var markerPixels = 0
+                    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 6) {
+                        for x in stride(from: 0, to: bitmap.pixelsWide, by: 6) {
+                            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                            let r = c.redComponent, g = c.greenComponent, b = c.blueComponent
+                            let matches = switch example.product {
+                            case "Google Docs": r > 0.72 && g < 0.30 && b > 0.36 // pink rule on the saved brief
+                            case "Google Sheets": r < 0.35 && g > 0.45 && b < g // green file artwork
+                            default: r > 0.75 && g > 0.5 && b < 0.35 // yellow file artwork
+                            }
+                            if matches { markerPixels += 1 }
+                        }
+                    }
+                    try expect(markerPixels >= 8, "\(example.product) renders its cached brief or its own offline file artwork")
+                    let count = opened.count
+                    try await click(button, in: view, window: window)
+                    try expect(Array(opened.dropFirst(count)) == [example.url] && state.route == .inbox,
+                               "A real preview click dispatches exactly the original \(example.product) URL once")
+                    try await click(select, in: view, window: window)
+                    let selected = try await find(view, id: "caption-select-" + id)
+                    try expect(selected.valueText == "Selected" && state.route == .inbox && opened.count == count + 1,
+                               "The selector toggles only bulk selection")
+                    try await click(title, in: view, window: window)
+                    try expect(state.route == .detail && state.selectedCapture?.id == example.capture.id && opened.count == count + 1,
+                               "Clicking the title opens DaBin details without launching the Google file again")
+                }
+            }
+        }
+        try expect(try originalBytes(captured, store: state.store) == originals
+                   && immutableSnapshots(captured, allowingPresentation: false) == originalRecords,
+                   "Opening and selecting Google cards preserve records and thumbnail bytes")
+        for (location, example) in zip(WorkspaceFileSurface.Location.allCases, items) {
+            let card = WorkspaceFileSurface(state: state, capture: example.capture, location: location)
+                .environment(\.daBinWorkspaceStyle, .orbit).environment(\.openURL, opener)
+            try await withCard(card, width: 400, dark: false) { view, window in
+                let action = try await find(view, id: "google-workspace-open-" + example.capture.id.uuidString)
+                let count = opened.count
+                try await click(action, in: view, window: window)
+                try expect(Array(opened.dropFirst(count)) == [example.url], "\(location.rawValue) dispatches the same exact file")
+            }
+        }
+        let savedSheet = items[1]
+        var originalFileOpens = 0
+        for extended in [false, true] {
+            let surface = extended
+                ? AnyView(ExtendedCaptureCanvas(store: state.store, capture: savedSheet.capture, zoom: CaptureZoomState(),
+                                                onOpenOriginal: { originalFileOpens += 1 }))
+                : AnyView(DetailPreview(store: state.store, capture: savedSheet.capture, height: 210,
+                                        onOpenOriginal: { originalFileOpens += 1 }))
+            try await withCard(surface.frame(height: 210).environment(\.openURL, opener), width: 400, dark: false) { view, _ in
+                let button = try await find(view, id: "google-workspace-open-" + savedSheet.capture.id.uuidString)
+                let count = opened.count
+                try expect(button.press(), "The detail and extended inspector expose an accessible Sheets action")
+                await settle(view)
+                try expect(Array(opened.dropFirst(count)) == [savedSheet.url] && originalFileOpens == 0,
+                           "Detail and extended inspector each dispatch the exact sheet tab without opening a local original")
+            }
+        }
+        state.libraryProject = project
+        let board = OrbitProjectBoard(state: state).frame(height: 1_400)
+            .environment(\.daBinWorkspaceStyle, .orbit).environment(\.openURL, opener)
+        try await withCard(board, width: 660, dark: false) { view, window in
+            for example in items {
+                let button = try await find(view, id: "google-workspace-open-" + example.capture.id.uuidString)
+                let count = opened.count
+                try await click(button, in: view, window: window)
+                try expect(Array(opened.dropFirst(count)) == [example.url], "The Projects board routes its matching Google file")
+            }
+        }
+        let slideURL = "https://docs.google.com/presentation/d/coastal-field-guide/edit?usp=sharing#slide=id.cover"
+        let slide = try state.store.capture(text: slideURL, projectName: project)[0]
+        slide.title = "Coastal field guide"; slide.hasCustomTitle = true
+        guard let savedSlide = await PreviewService.writeThumbnail(try slideThumbnail(), root: state.store.root, id: slide.id) else {
+            throw failure("Could not save the local Slides cover")
+        }
+        slide.thumbnailRelativePath = savedSlide; slide.previewState = "ready"
+        try state.store.save(captures: [slide])
+        let slideCard = CaptureRow(state: state, capture: slide, featured: false, compactCaptionLayout: true)
+            .environment(\.daBinWorkspaceStyle, .orbit).environment(\.openURL, opener)
+        try await withCard(slideCard, width: 400, dark: false) { view, window in
+            let action = try await find(view, id: "google-workspace-open-" + slide.id.uuidString)
+            let rect = view.convert(window.convertFromScreen(action.frame), from: nil).integral
+            let bitmap = try render(view, in: rect)
+            var tealCoverPixels = 0
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 8) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
+                    guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    if c.redComponent < 0.35 && c.greenComponent > 0.45 && c.blueComponent > 0.5 { tealCoverPixels += 1 }
+                }
+            }
+            try expect(tealCoverPixels > 75 && action.label.contains("Google Slides"),
+                       "The real Slides control displays the local cover independently of its gold product mark")
+            _ = try await snapshot(view, window: window, to: output.appendingPathComponent("slides-cover-400@2x.png"))
+            let count = opened.count
+            try await click(action, in: view, window: window)
+            try expect(Array(opened.dropFirst(count)) == [slideURL], "The slide cover opens its exact saved slide fragment")
+        }
+        let shortcutURL = "https://docs.google.com/spreadsheets/d/shortcut/edit?usp=drive_link#gid=8"
+        let shortcutBytes = try JSONSerialization.data(withJSONObject: ["url": shortcutURL])
+        let shortcut = try await state.store.importData(shortcutBytes, filename: "Cost estimate.gsheet")
+        let shortcutCard = CaptureRow(state: state, capture: shortcut, featured: false, compactCaptionLayout: true)
+            .environment(\.openURL, opener)
+        try await withCard(shortcutCard, width: 320, dark: false) { view, window in
+            let button = try await find(view, id: "google-workspace-open-" + shortcut.id.uuidString)
+            let count = opened.count
+            try await click(button, in: view, window: window)
+            for _ in 0..<8 where opened.count == count { await settle(view) }
+            try expect(Array(opened.dropFirst(count)) == [shortcutURL], "A real file-card click resolves the preserved .gsheet")
+            guard let source = state.store.managedURL(for: shortcut) else { throw failure("Lost owned shortcut") }
+            try expect(try Data(contentsOf: source) == shortcutBytes, "External activation preserves the shortcut bytes")
+        }
+        let ordinary = ["https://example.org/studio-brief", "https://docs.google.com.example.org/document/d/decoy/edit"]
+        for literal in ordinary {
+            let capture = try state.store.capture(text: literal, projectName: project)[0]
+            let card = CaptureRow(state: state, capture: capture, featured: false, compactCaptionLayout: true)
+                .environment(\.openURL, opener)
+            try await withCard(card, width: 320, dark: false) { view, _ in
+                try expect(!nodes(view).contains { $0.identifier?.hasPrefix("google-workspace-open-") == true },
+                           "Ordinary and deceptive links keep their existing capture presentation")
+            }
+        }
+        let deckSection = items[2].url + "_review_"
+        let chat = """
+        Review [the brief](\(items[0].url)) and [Budget](\(items[1].url)).
+        Deck: \(deckSection)
+        Same budget again: \(items[1].url)
+        [https://docs.google.com/document/d/misleading/edit](https://example.org)
+        \(ordinary[1])
+        """
+        let message = AIWorkMessageText(text: chat).environment(\.openURL, opener).environment(\.daBinWorkspaceStyle, .orbit)
+        for width in [CGFloat(320), 660] {
+            try await withCard(message, width: width, dark: false) { view, window in
+                let ids = Set(nodes(view).compactMap(\.identifier).filter { $0.hasPrefix("google-chat-file-") })
+                try expect(ids == ["google-chat-file-0", "google-chat-file-1", "google-chat-file-2"],
+                           "Only unique, recognized markdown destinations and bare file links produce chat actions")
+                let count = opened.count
+                for index in items.indices {
+                    let action = try await find(view, id: "google-chat-file-" + String(index))
+                    try expect(action.label.contains(items[index].product), "The chat action announces its Google product")
+                    try await click(action, in: view, window: window)
+                }
+                try expect(Array(opened.dropFirst(count)) == [items[0].url, items[1].url, deckSection],
+                           "Chat opens the exact destinations, including the complete slide fragment, once in message order")
+                _ = try await snapshot(view, window: window, to: output.appendingPathComponent("chat-files-\(Int(width))@2x.png"))
+            }
+        }
+        var attempts: [String] = []
+        var accepts = false
+        let alternateOpener = OpenURLAction { url in
+            attempts.append(url.absoluteString)
+            return accepts ? .handled : .discarded
+        }
+        try await withCard(AIWorkMessageText(text: deckSection).environment(\.openURL, alternateOpener),
+                           width: 320, dark: false) { view, window in
+            let errorID = "google-chat-browser-error"
+            let fileButtonID = "google-chat-file-0"
+            try await click(try await find(view, id: fileButtonID), in: view, window: window)
+            _ = try await find(view, id: errorID)
+            let dismiss = try await find(view, id: "google-chat-dismiss-browser-error")
+            try await click(dismiss, in: view, window: window)
+            try expect(!nodes(view).contains { $0.identifier == errorID }, "The browser error can be dismissed")
+            try await click(try await find(view, id: fileButtonID), in: view, window: window)
+            _ = try await find(view, id: errorID)
+            accepts = true
+            let retry = try await find(view, id: fileButtonID)
+            try expect(retry.press(), "The same chat action supports an accessibility retry")
+            await settle(view)
+            try expect(attempts == Array(repeating: deckSection, count: 3) && !nodes(view).contains { $0.identifier == errorID },
+                       "A successful retry opens the original file and clears the error")
+        }
+        print("Google Workspace UI screenshots: \(output.path)")
+    }
+
     private static func run() async throws {
         try checkSelectionAndGeometry()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCollectionQA-\(UUID().uuidString)")
@@ -725,6 +1155,7 @@ import SwiftUI
             .appendingPathComponent("build/qa/collection-card-presentation", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try await checkCompactCaptionSelection(output: output)
         let hourTime = "\(prettyDay(hour.id.captureDay, includeWeekday: false)) · \(hour.id.rangeLabel)"
         var brightness: [String: Double] = [:]
         for width in [CGFloat(200), 350] {

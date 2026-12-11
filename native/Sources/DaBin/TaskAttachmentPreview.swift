@@ -10,6 +10,7 @@ struct TaskAttachmentPreview: View {
     @ObservedObject var capture: Capture
     var height: CGFloat = 260
     var onOpenOriginal: (() -> Void)? = nil
+    var retainedMediaAspect: Binding<CGFloat?>? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
@@ -19,20 +20,14 @@ struct TaskAttachmentPreview: View {
         Group {
             if TaskMediaFullScreenPresenter.supports(capture),
                CapturePreviewFileReference.original(store: store, capture: capture) != nil {
-                let media = DetailPreview(store: store, capture: capture, height: height, showsPDFPageControls: false)
+                let media = DetailPreview(store: store, capture: capture, height: height, showsPDFPageControls: false,
+                    retainedMediaAspect: retainedMediaAspect)
                     // Task scrolling belongs to the outer page. PDFKit is interactive in the reader.
                     .allowsHitTesting(false)
-                if workspaceStyle.usesRoundedSurfaces {
-                    VStack(alignment: .trailing, spacing: 3) {
-                        media
-                        readerButton
-                    }
-                } else {
-                    media.overlay(alignment: .bottomTrailing) { readerButton.padding(10) }
-                }
+                media.overlay(alignment: .bottomTrailing) { readerButton.padding(10) }
             } else {
                 DetailPreview(store: store, capture: capture, height: height,
-                    onOpenOriginal: onOpenOriginal)
+                    onOpenOriginal: onOpenOriginal, retainedMediaAspect: retainedMediaAspect)
             }
         }
         .accessibilityElement(children: .contain)
@@ -52,11 +47,8 @@ struct TaskAttachmentPreview: View {
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 34)
                 .background {
-                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb) }
-                    else {
-                        RoundedRectangle(cornerRadius: 9).fill(.regularMaterial)
-                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line.opacity(0.6), lineWidth: 1))
-                    }
+                    RoundedRectangle(cornerRadius: 9).fill(.regularMaterial)
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line.opacity(0.6), lineWidth: 1))
                 }
         }
         .buttonStyle(.plain).foregroundStyle(Palette.foreground)
@@ -281,15 +273,13 @@ struct TaskMediaFullScreenContent: View {
             var result = await CapturePreviewImageCache.shared.resolvedURL(for: file)
             guard !Task.isCancelled else { return }
             if requiresSavedVerification {
-                guard let original = result, let aiFile else {
+                guard result != nil, let aiFile else {
                     failureMessage = AIWorkFileRetention.unavailable.detail
                     resolved = true
                     return
                 }
                 do {
-                    let snapshot = try await Task.detached(priority: .userInitiated) {
-                        try OutgoingFileSnapshot.prepare(source: original, filename: aiFile.name, expected: aiFile.verification)
-                    }.value
+                    let snapshot = try await aiFile.prepareSnapshot()
                     guard !Task.isCancelled else { return }
                     verifiedSnapshot = snapshot
                     result = snapshot.url

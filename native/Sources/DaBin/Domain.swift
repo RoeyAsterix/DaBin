@@ -14,14 +14,25 @@ enum CaptureOrigin: String, Codable, CaseIterable, Sendable {
     case manual
     case automaticClipboard
     case automaticScreenshot
+    case watchedExport
     case aiWork
 
     // Clipboard and screenshot events participate in automatic hourly batches.
     var isAutomatic: Bool { self == .automaticClipboard || self == .automaticScreenshot }
 
+    /// Older builds strictly validate the base origin. Persist this extra
+    /// distinction in an optional field they can skip when reading an archive.
+    var compatibleBase: String { self == .watchedExport ? Self.manual.rawValue : rawValue }
+
+    static func resolvedRaw(_ raw: String?, fromWatchedExportFolder watched: Bool?) -> String {
+        let base = raw ?? Self.manual.rawValue
+        return watched == true && base == Self.manual.rawValue ? Self.watchedExport.rawValue : base
+    }
+
     var displayName: String {
         switch self {
         case .manual: return "Manual capture"
+        case .watchedExport: return "Watched export folder"
         case .aiWork: return "AI work"
         case .automaticClipboard: return "Copied content"
         case .automaticScreenshot: return "Screenshot"
@@ -41,6 +52,9 @@ struct CaptureReceiptContext: Sendable {
     static let manual = CaptureReceiptContext(origin: .manual, automaticActionID: nil,
                                                sourceApplicationName: nil,
                                                sourceApplicationBundleIdentifier: nil)
+
+    static let watchedExport = CaptureReceiptContext(origin: .watchedExport, automaticActionID: nil,
+                                                      sourceApplicationName: nil, sourceApplicationBundleIdentifier: nil)
 
     static func automatic(_ origin: CaptureOrigin, actionID: UUID = UUID(),
                           sourceApplicationName: String? = nil,
@@ -348,6 +362,7 @@ final class Capture: ObservableObject, Identifiable {
     func setReminderAcknowledgment(_ value: CaptureReminderAcknowledgment?) { reminderAcknowledgment = value }
 
     convenience init(snapshot: CaptureSnapshot) {
+        let origin = CaptureOrigin.resolvedRaw(snapshot.captureOriginRaw, fromWatchedExportFolder: snapshot.fromWatchedExportFolder)
         self.init(id: snapshot.id, capturedAt: snapshot.capturedAt,
                   timeZone: TimeZone(identifier: snapshot.captureTimeZoneID) ?? TimeZone(secondsFromGMT: snapshot.captureUTCOffsetSeconds) ?? TimeZone(secondsFromGMT: 0)!,
                   kind: CaptureKind(rawValue: snapshot.kindRaw) ?? .file, originalURL: snapshot.originalURL,
@@ -357,14 +372,14 @@ final class Capture: ObservableObject, Identifiable {
                   captureTimeZoneID: snapshot.captureTimeZoneID, captureUTCOffsetSeconds: snapshot.captureUTCOffsetSeconds,
                   sourceFilePath: snapshot.sourceFilePath, sourceURL: snapshot.sourceURL,
                   receipt: CaptureReceiptContext(
-                    origin: CaptureOrigin(rawValue: snapshot.captureOriginRaw ?? "") ?? .manual,
+                    origin: CaptureOrigin(rawValue: origin) ?? .manual,
                     automaticActionID: snapshot.automaticActionID,
                     sourceApplicationName: snapshot.sourceApplicationName,
                     sourceApplicationBundleIdentifier: snapshot.sourceApplicationBundleIdentifier),
                   parentTaskID: snapshot.parentTaskID, aiWork: snapshot.aiWork)
         // Preserve explicit future/damaged values so reopening cannot turn an
         // unknown receipt into a manual capture eligible for website requests.
-        self.captureOriginRaw = snapshot.captureOriginRaw ?? CaptureOrigin.manual.rawValue
+        self.captureOriginRaw = origin
         self.hasCustomTitle = snapshot.hasCustomTitle ?? false
         self.previewDescription = snapshot.previewDescription
         self.thumbnailRelativePath = snapshot.thumbnailRelativePath
@@ -417,6 +432,7 @@ struct CaptureSnapshot: Codable {
     let byteCount: Int64?
     // Optional in versions 1–3. Older records remain manual captures.
     let captureOriginRaw: String?
+    let fromWatchedExportFolder: Bool?
     let automaticActionID: UUID?
     let sourceApplicationName: String?
     let sourceApplicationBundleIdentifier: String?
@@ -491,7 +507,8 @@ struct CaptureSnapshot: Codable {
         originalFilename = capture.originalFilename
         contentType = capture.contentType
         byteCount = capture.byteCount
-        captureOriginRaw = capture.captureOriginRaw
+        fromWatchedExportFolder = capture.captureOrigin == .watchedExport ? true : nil
+        captureOriginRaw = fromWatchedExportFolder == true ? CaptureOrigin.manual.rawValue : capture.captureOriginRaw
         automaticActionID = capture.automaticActionID
         sourceApplicationName = capture.sourceApplicationName
         sourceApplicationBundleIdentifier = capture.sourceApplicationBundleIdentifier
@@ -591,6 +608,7 @@ struct SearchGroup: Identifiable {
 }
 
 struct SearchEntry: Identifiable {
+    let isVisualMatch: Bool
     let capture: Capture
     let isMatch: Bool
     var id: UUID { capture.id }
@@ -608,13 +626,15 @@ struct SearchEntry: Identifiable {
         }
     }
 
-    init(capture: Capture, isMatch: Bool, indexedTextMatch: String?) {
+    init(capture: Capture, isMatch: Bool, indexedTextMatch: String?, isVisualMatch: Bool = false) {
+        self.isVisualMatch = isVisualMatch
         self.capture = capture
         self.isMatch = isMatch
         self.excerpt = .supplied(indexedTextMatch)
     }
 
-    fileprivate init(capture: Capture, isMatch: Bool, words: [String]) {
+    init(capture: Capture, isMatch: Bool, words: [String]) {
+        self.isVisualMatch = false
         self.capture = capture
         self.isMatch = isMatch
         if isMatch, !words.isEmpty, !capture.indexedText.isEmpty {
@@ -694,8 +714,8 @@ enum CaptureSearch {
                        scope: CaptureSearchScope = .all,
                        includeContext: Bool = true, includeEmptyQuery: Bool = false,
                        additionalText: [UUID: String] = [:],
-                       effectiveProjectNames: [UUID: String] = [:]) -> [SearchGroup] {
-        let words = normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                       effectiveProjectNames: [UUID: String] = [:], terms: [String]? = nil) -> [SearchGroup] {
+        let words = terms ?? normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
         // Most callers use an empty query to mean "no search". The global
         // Search board opts in so its empty state can browse recent captures
         // through the exact same filtering, grouping and cache path.

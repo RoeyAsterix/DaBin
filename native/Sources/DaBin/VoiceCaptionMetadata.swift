@@ -23,8 +23,16 @@ struct VoiceCaptionMetadata: Codable, Equatable, Sendable {
     var interruptionReason: String?
     var transcriptionError: String?
     var warnings: [String] = []
+    var meeting: MeetingNotes?
+    /// Plain memos and task attachments can have comments without opting into a recap.
+    var memoComments: [MeetingNote]?
 
     var searchableText: String { editedTranscript ?? transcript }
+    var searchIndexText: String {
+        let detail = meeting?.indexText ?? memoComments?.map(\.text).joined(separator: "\n")
+        guard let detailText = detail, !detailText.isEmpty else { return searchableText }
+        return String((detailText + "\n" + searchableText).prefix(ContentTextExtractor.maximumCharacters))
+    }
     var speakers: [String] { Array(Set(segments.compactMap(\.speaker))).sorted() }
     var speakerSummary: String {
         guard diarizationPerformed else { return "Speakers not analysed" }
@@ -43,7 +51,8 @@ struct VoiceCaptionMetadata: Codable, Equatable, Sendable {
     }
 
     var isValid: Bool {
-        guard version == 1, duration.isFinite, duration > 0, duration <= 86_400,
+        guard version == 1, meeting?.isValid ?? true, duration.isFinite, duration > 0, duration <= 86_400,
+              memoComments.map(MeetingNote.validList) ?? true, meeting == nil || memoComments == nil,
               !sources.isEmpty, sources.count <= 2, Set(sources).count == sources.count,
               transcript.count <= ContentTextExtractor.maximumCharacters,
               (editedTranscript?.count ?? 0) <= ContentTextExtractor.maximumCharacters,

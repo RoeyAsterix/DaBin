@@ -1,0 +1,21 @@
+{
+  "build": 282,
+  "outputs": [
+    {
+      "file": "docs/DaBin-Quick-Guide.pdf",
+      "pages": 2,
+      "sha256": "dcf56b559df993e627dc49c7d76a47b94138b70383fd4dbdecfe77e890287f76",
+      "visualReview": "passed",
+      "reviewedAt": "2026-12-11",
+      "findings": "All pages rendered with Poppler and opened at full resolution. Type, image proportions, spacing, page limits and footer clearance pass."
+    },
+    {
+      "file": "docs/DaBin-reMarkable-Quick-Guide.pdf",
+      "pages": 1,
+      "sha256": "b402a70bdb7c0eb0f06806455a31c5c78ba1f41a3f4dca115beae96c973d53d6",
+      "visualReview": "passed",
+      "reviewedAt": "2026-12-11",
+      "findings": "All pages rendered with Poppler and opened at full resolution. Type, image proportions, spacing, page limits and footer clearance pass."
+    }
+  ]
+}

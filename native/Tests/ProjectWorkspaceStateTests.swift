@@ -23,10 +23,87 @@ import Foundation
         try selection()
         try contents()
         try dateSelection()
+        try relativeDateWindows()
         try summaryCache(root.appendingPathComponent("summary-cache"))
         try persistence(root.appendingPathComponent("workspace"))
         try conversion(root.appendingPathComponent("captures"))
-        print("PASS: \(checks) project-workspace checks; stable ordering, scoped selection, calendar day/week filters, complete project counts, backup-compatible persistence, atomic task conversion, inherited ownership and guarded undo.")
+        print("PASS: \(checks) project-workspace checks; stable ordering, scoped selection, calendar day/week filters, relative-date rollover, complete project counts, backup-compatible persistence, atomic task conversion, inherited ownership and guarded undo.")
+    }
+
+    /// Pure clock fixtures: no system clock changes, archive writes or windows.
+    @MainActor private static func relativeDateWindows() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        func date(_ day: String) -> Date { ProjectDateSelection.date(for: day, calendar: calendar)! }
+
+        let noon = date("2026-12-06")
+        let beforeMidnight = calendar.date(bySettingHour: 23, minute: 59, second: 59, of: noon)!
+        let afterMidnight = beforeMidnight.addingTimeInterval(2)
+        let today = WorkspaceDateWindow(filter: .today, now: beforeMidnight, calendar: calendar)
+        let nextDay = WorkspaceDateWindow(filter: .today, now: afterMidnight, calendar: calendar)
+        try expect(today.cacheKey == WorkspaceDateWindow(filter: .today, now: noon, calendar: calendar).cacheKey,
+                   "Relative-date cache identity stays stable within one civil day")
+        try expect(today.cacheKey != nextDay.cacheKey,
+                   "Today invalidates cached project results at midnight without an archive change")
+        let receipts = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"]
+        try expect(receipts.filter { today.includes(day: $0) } == ["2026-12-06"]
+            && receipts.filter { nextDay.includes(day: $0) } == ["2026-12-07"],
+                   "The next day replaces yesterday's receipts and never admits future receipts")
+        try expect(today.includes(day: "2026-12-06") && !today.includes(day: "2026-12-07"),
+                   "An existing filtering pass keeps its captured date even after a new window is resolved")
+
+        for preset in [WorkspaceDateFilter.lastSevenDays, .lastThirtyDays] {
+            let before = WorkspaceDateWindow(filter: preset, now: beforeMidnight, calendar: calendar)
+            let after = WorkspaceDateWindow(filter: preset, now: afterMidnight, calendar: calendar)
+            let first = preset == .lastSevenDays ? "2026-11-30" : "2026-11-07"
+            let shiftedFirst = preset == .lastSevenDays ? "2026-12-01" : "2026-11-08"
+            try expect(before.includes(day: first) && !after.includes(day: first)
+                && after.includes(day: shiftedFirst) && after.includes(day: "2026-12-07")
+                && before.cacheKey != after.cacheKey,
+                       "\(preset.title) advances both inclusive boundaries after midnight")
+        }
+
+        for (last, first, outside) in [("2026-03-08", "2026-03-02", "2026-03-01"),
+                                        ("2026-11-01", "2026-10-26", "2026-10-25"),
+                                        ("2026-01-03", "2025-12-28", "2025-12-27")] {
+            let window = WorkspaceDateWindow(filter: .lastSevenDays, now: date(last), calendar: calendar)
+            try expect(window.includes(day: first) && window.includes(day: last) && !window.includes(day: outside),
+                       "Last 7 days uses civil arithmetic across DST and year boundaries: \(last)")
+        }
+        let leapMonth = WorkspaceDateWindow(filter: .lastThirtyDays, now: date("2024-03-01"), calendar: calendar)
+        try expect(leapMonth.includes(day: "2024-02-01") && leapMonth.includes(day: "2024-02-29")
+            && leapMonth.includes(day: "2024-03-01") && !leapMonth.includes(day: "2024-01-31"),
+                   "Last 30 days counts the leap day without widening its inclusive window")
+
+        let instant = ISO8601DateFormatter().date(from: "2026-12-07T01:30:00Z")!
+        var tokyo = calendar
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let newYorkToday = WorkspaceDateWindow(filter: .today, now: instant, calendar: calendar)
+        let tokyoToday = WorkspaceDateWindow(filter: .today, now: instant, calendar: tokyo)
+        try expect(newYorkToday.cacheKey != tokyoToday.cacheKey
+            && newYorkToday.includes(day: "2026-12-06") && tokyoToday.includes(day: "2026-12-07"),
+                   "A time-zone change refreshes relative results even at the same instant")
+
+        let selection = ProjectDateSelection(date: noon, mode: .day, calendar: calendar)
+        let exact = WorkspaceDateWindow(filter: .lastSevenDays, selection: selection, now: beforeMidnight, calendar: calendar)
+        let laterExact = WorkspaceDateWindow(filter: .today, selection: selection, now: afterMidnight, calendar: calendar)
+        try expect(exact.cacheKey == laterExact.cacheKey && receipts.filter { laterExact.includes(day: $0) } == ["2026-12-06"],
+                   "An explicit selection takes precedence over relative presets and never drifts at midnight")
+        let tokyoExact = WorkspaceDateWindow(filter: .today, selection: selection, now: instant, calendar: tokyo)
+        try expect(exact.cacheKey != tokyoExact.cacheKey
+            && exact.includes(day: CaptureCalendar.dayString(instant, timeZone: exact.timeZone))
+            && !tokyoExact.includes(day: CaptureCalendar.dayString(instant, timeZone: tokyoExact.timeZone)),
+                   "Explicit ranges refresh timestamp-based notes when the time zone changes")
+
+        let anytime = WorkspaceDateWindow(filter: .anytime, now: beforeMidnight, calendar: calendar)
+        try expect(anytime.isUnrestricted && anytime.includes(day: "1900-01-01") && anytime.includes(day: "2099-12-31")
+            && anytime.cacheKey == WorkspaceDateWindow(filter: .anytime, now: afterMidnight, calendar: calendar).cacheKey,
+                   "Any date stays unrestricted and avoids daily cache invalidation")
+        for preset in WorkspaceDateFilter.allCases {
+            let window = WorkspaceDateWindow(filter: preset, now: noon, calendar: calendar)
+            try expect(receipts.allSatisfy { preset.includes($0, now: noon, calendar: calendar) == window.includes(day: $0) },
+                       "The single-item compatibility API and batch date window agree for \(preset.title)")
+        }
     }
 
     @MainActor private static func dateSelection() throws {
@@ -108,6 +185,23 @@ import Foundation
                    "A calendar-week accessibility label speaks both full date boundaries")
         try expect(exact.cacheKey != mondayWeek.cacheKey && sundayWeek.cacheKey != mondayWeek.cacheKey,
                    "Filter cache identities distinguish mode and locale-specific week boundaries")
+
+        for (first, last) in [("2025-12-28", "2026-01-04"), ("2026-03-07", "2026-03-10"),
+                              ("2026-10-31", "2026-11-02"), ("2026-10-05", "2026-10-05")] {
+            let range = ProjectDateSelection(start: date(first), end: date(last), calendar: calendar)
+            let reversed = ProjectDateSelection(start: date(last), end: date(first), calendar: calendar)
+            try expect(range.mode == .range && range.startDay == first && range.endDay == last && range == reversed,
+                       "Between normalizes its inclusive civil boundaries across months, years and DST")
+            try expect(range.includes(day: first) && range.includes(day: last), "Between includes both selected endpoints")
+            let before = CaptureCalendar.dayString(calendar.date(byAdding: .day, value: -1, to: date(first))!, timeZone: calendar.timeZone)
+            let after = CaptureCalendar.dayString(calendar.date(byAdding: .day, value: 1, to: date(last))!, timeZone: calendar.timeZone)
+            try expect(!range.includes(day: before) && !range.includes(day: after), "Between excludes neighboring civil days")
+            try expect(range.accessibilityLabel(calendar: calendar, locale: locale).hasPrefix("Between:"),
+                       "A custom range is described as Between rather than a calendar week")
+        }
+        let century = ProjectDateSelection(start: date("1900-01-01"), end: date("2099-12-31"), calendar: calendar)
+        try expect(century.startDay == "1900-01-01" && century.endDay == "2099-12-31"
+            && century.includes(day: "2026-10-05"), "Large filters retain two endpoints without allocating daily arrays")
 
         var project = ProjectNavigationPresentation()
         try expect(project.selectedDateRange == nil && project.dateFilter == .anytime,

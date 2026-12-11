@@ -32,6 +32,7 @@ struct CaptureTrailView: View {
     let state: AppState
     @ObservedObject var capture: Capture
     var compact = true
+    @Environment(\.daBinAccent) private var accent
     @State private var showingHistory = false
     @StateObject private var errorPresentation = TransientMessagePresentation<String>()
     @StateObject private var confirmationPresentation = TransientMessagePresentation<String>()
@@ -46,7 +47,7 @@ struct CaptureTrailView: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             Button {
                 clearFeedback()
                 showingHistory = true
@@ -54,12 +55,12 @@ struct CaptureTrailView: View {
                 ViewThatFits(in: .horizontal) {
                     trailPath(limit: CapturePasteHistory.compactLimit)
                     trailPath(limit: 1)
-                    CaptureApplicationMark(application: source, size: compact ? 24 : 28)
+                    Label("Content trail", systemImage: "arrow.triangle.branch")
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 3).frame(minHeight: 34)
-                .contentShape(RoundedRectangle(cornerRadius: 7))
             }
-            .buttonStyle(TrailButtonStyle())
+            .buttonStyle(DaBinActionButtonStyle(selected: showingHistory, toolbar: true))
             .buddyHelp(summary)
             .accessibilityLabel(summary)
             .accessibilityIdentifier("capture-trail-\(capture.id.uuidString)")
@@ -76,14 +77,13 @@ struct CaptureTrailView: View {
 
     private func trailPath(limit: Int) -> some View {
         HStack(spacing: 5) {
-            CaptureApplicationMark(application: source, size: compact ? 24 : 28)
-            Image(systemName: "arrow.right").font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.muted)
-            if destinations.isEmpty {
-                Text("No pastes").font(.system(size: 11)).foregroundStyle(Palette.muted)
-            } else {
+            Text("Content trail").font(.system(size: 11, weight: .medium))
+            CaptureApplicationMark(application: source, size: compact ? 18 : 20)
+            if !destinations.isEmpty {
+                Image(systemName: "arrow.right").font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Palette.muted).accessibilityHidden(true)
                 ForEach(Array(destinations.prefix(limit))) { destination in
-                    CaptureApplicationMark(application: destination.application, size: compact ? 24 : 28)
+                    CaptureApplicationMark(application: destination.application, size: compact ? 18 : 20)
                 }
                 if destinations.count > limit {
                     Text("+\(destinations.count - limit)")
@@ -94,37 +94,47 @@ struct CaptureTrailView: View {
     }
 
     private var historyPopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Content trail").font(.system(size: 15, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+                    .accessibilityHidden(true)
+                Text("Content trail").font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Button { showingHistory = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).frame(width: 24, height: 24)
-                }.buttonStyle(.plain).accessibilityLabel("Close content trail").buddyHelp("Close content trail")
-            }
-            HStack(spacing: 9) {
-                CaptureApplicationMark(application: source, size: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(source.name).font(.system(size: 13, weight: .semibold))
-                    Text("Captured \(capture.capturedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.system(size: 11)).foregroundStyle(Palette.muted)
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .medium))
                 }
-            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.soft.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            HStack {
-                Text("Pasted to").font(.system(size: 12, weight: .semibold))
+                .buttonStyle(DaBinActionButtonStyle(iconOnly: true, toolbar: true))
+                .accessibilityLabel("Close content trail").buddyHelp("Close content trail")
+            }
+            HStack(alignment: .top, spacing: 8) {
+                CaptureApplicationMark(application: source, size: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(source.name).font(.system(size: 12, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Captured \(capture.capturedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.system(size: 10)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.right")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(accent)
+                    .frame(width: 24).accessibilityHidden(true)
+                Text("Recorded pastes").font(.system(size: 11, weight: .semibold))
                 Text("\(history.count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.muted)
-                Spacer()
+                Rectangle().fill(Palette.line).frame(height: 0.5).accessibilityHidden(true)
             }
             if history.isEmpty {
                 Text("No paste destinations recorded.").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    .padding(.vertical, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 32).padding(.bottom, 4)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(history) { event in historyRow(event) }
                     }
-                }.frame(height: min(CGFloat(history.count) * 57, 224))
+                }.frame(height: min(CGFloat(history.count) * 62, 224))
             }
             if let error = errorPresentation.visibleMessage {
                 Label(error, systemImage: "exclamationmark.circle")
@@ -135,19 +145,22 @@ struct CaptureTrailView: View {
             if let confirmation = confirmationPresentation.visibleMessage {
                 Label(confirmation, systemImage: "checkmark.circle")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("capture-trail-success")
             }
         }
-        .padding(16).frame(width: 320)
+        .padding(12)
+        .frame(minWidth: 260, idealWidth: 296, maxWidth: 320)
+        .fixedSize(horizontal: false, vertical: true)
         .onExitCommand { showingHistory = false }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Content trail")
     }
 
     private func historyRow(_ event: CapturePasteEvent) -> some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             CaptureApplicationMark(application: CaptureApplicationIdentity.resolve(name: event.applicationName,
-                identifier: event.applicationBundleIdentifier) ?? .init(name: event.applicationName, bundleIdentifier: nil), size: 26)
+                identifier: event.applicationBundleIdentifier) ?? .init(name: event.applicationName, bundleIdentifier: nil), size: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.applicationName).font(.system(size: 12, weight: .medium)).lineLimit(2)
                 Text("\(event.evidence.title) · \(event.recordedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -156,14 +169,14 @@ struct CaptureTrailView: View {
             Spacer(minLength: 2)
             if event.evidence == .manual {
                 Button { remove(event) } label: {
-                    Image(systemName: "xmark").font(.system(size: 10)).frame(width: 26, height: 26)
-                }.buttonStyle(.plain).foregroundStyle(Palette.muted)
+                    Image(systemName: "xmark").font(.system(size: 10))
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: true, toolbar: true))
                     .accessibilityLabel("Remove recorded paste to \(event.applicationName)")
                     .buddyHelp("Remove this manually recorded paste")
             }
         }
-        .padding(.vertical, 9)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
 
@@ -184,14 +197,5 @@ struct CaptureTrailView: View {
     private func clearFeedback() {
         errorPresentation.dismiss()
         confirmationPresentation.dismiss()
-    }
-}
-
-private struct TrailButtonStyle: ButtonStyle {
-    @State private var hovering = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Palette.soft.opacity(configuration.isPressed ? 0.8 : hovering ? 0.5 : 0), in: RoundedRectangle(cornerRadius: 7))
-            .onHover { hovering = $0 }
     }
 }

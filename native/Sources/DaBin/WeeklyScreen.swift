@@ -490,7 +490,9 @@ private struct WeeklyCaptureCard: View {
                                     category: capture.isTask ? "Task" : captureTypeLabel(capture.kind)) {
             if capture.isTask { TaskStatusButton(state: state, capture: capture) }
         }
-        if !capture.isTask { CaptionCardActions(state: state, capture: capture) }
+        if !capture.isTask {
+            CaptionCardActions(state: state, capture: capture, showsPrimaryTitles: cardWidth >= 240)
+        }
         CaptureConversionUndo(state: state, capture: capture)
     }
 

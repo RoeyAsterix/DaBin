@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.108 (282) — Compact cards and local meeting assistance, 2026-12-11
+
+Compact icon actions wrap consistently across project files, captions, task cards and search results. Typography, long titles and metadata align across themes and larger reading sizes. The compact robot recorder keeps comments visible and places recording/context options behind a gear. Meeting context uses only same-project saved sources; transcription and AI run locally with explicit Apple Intelligence consent and no cloud fallback. Guides and both websites now document these controls. Local/private testing only; no new Apple or stable binary release is asserted.
+
 ## 0.4.108 (227) — Project-wide Orbit lines, 2026-12-01
 
 Projects now connect the project header and ordinary cards with a continuous curved rail and small endpoint dots. The old isolated ribbon strips are removed. Connections stay outside the cards, preserve their controls and keep AI producing-prompt links distinct from project membership.

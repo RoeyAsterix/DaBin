@@ -14,6 +14,7 @@ struct TodayTaskCard: View {
     var isPreviewed = false
     var showsInlineOrbitDetail = false
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.captionSelection) private var selection
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +34,7 @@ struct TodayTaskCard: View {
 
     var body: some View {
         Group {
-            if workspaceStyle == .orbit {
+            if workspaceStyle.usesOrbitBehavior {
                 orbitCard
             } else {
                 standardCard
@@ -71,21 +72,34 @@ struct TodayTaskCard: View {
     }
 
     private var orbitCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 5) {
+        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
+        let googleFile = media.flatMap { GoogleWorkspaceFile(capture: $0) }
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 6) {
                 CaptionSelectionButton(state: state, captures: [capture])
+                if let media, let googleFile {
+                    GoogleWorkspacePreview(store: state.store, capture: media, file: googleFile, compact: true) {
+                        selection?.toggle([capture])
+                    }
+                    .frame(width: zoom.value(34), height: zoom.value(36))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityIdentifier("today-task-link-thumbnail-" + capture.id.uuidString)
+                    .captureDragSource(state: state, capture: media)
+                }
                 Button {
                     if let onOpen { onOpen() } else { state.openCapture(capture.id) }
                 } label: {
-                    orbitSummary
+                    orbitSummary(media: googleFile == nil ? media : nil)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).layoutPriority(1)
                 .accessibilityValue(isPreviewed ? "Showing details" : "")
                 .accessibilityIdentifier("\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
-                completion
-                more
+                HStack(spacing: 4) {
+                    completion
+                    more
+                }.fixedSize()
             }
             if showsInlineOrbitDetail {
                 Divider()
@@ -104,8 +118,7 @@ struct TodayTaskCard: View {
         }
     }
 
-    @ViewBuilder private var orbitSummary: some View {
-        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
+    @ViewBuilder private func orbitSummary(media: Capture?) -> some View {
         if let media, media.aiWork?.path != nil {
             AIWorkSavedCardFile(store: state.store, capture: media, showsRetention: false) { content, retention in
                 HStack(spacing: 8) {
@@ -142,12 +155,12 @@ struct TodayTaskCard: View {
 
     private var orbitHeading: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title).daBinFont(13, weight: .semibold)
+            Text(verbatim: title).daBinFont(14, weight: .semibold)
                 .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                 .strikethrough(capture.isCompleted).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let schedule = orbitSchedule {
-                Text(verbatim: schedule).daBinFont(11).foregroundStyle(Palette.muted)
+                Text(verbatim: schedule).daBinFont(12).foregroundStyle(Palette.muted)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -229,7 +242,7 @@ struct TodayTaskCard: View {
             else { state.completeFollowUp(capture) }
         } label: {
             if capture.isTask {
-                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: workspaceStyle != .orbit)
+                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: !workspaceStyle.usesOrbitBehavior)
             } else {
                 ZStack {
                     Circle().strokeBorder(Palette.muted.opacity(0.7), lineWidth: 1.4)
@@ -250,24 +263,25 @@ struct TodayTaskCard: View {
             if let deadline = capture.taskPlanning?.deadline {
                 Text("Due \(deadline.formatted(date: .abbreviated, time: .omitted))")
                     .foregroundStyle(TaskPlanningPolicy.isOverdue(capture) ? .red : Palette.muted)
-                    .lineLimit(1).fixedSize().frame(minHeight: 32)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minHeight: 32)
                     .accessibilityIdentifier("today-task-deadline-\(capture.id.uuidString)")
             }
             if let day = capture.taskPlanning?.plannedDay, !plannedToday {
                 Text("Planned \(prettyDay(day))\(capture.taskPlanning?.plannedTime.map { " · \($0)" } ?? "")")
-                    .lineLimit(1).fixedSize().frame(minHeight: 32)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minHeight: 32)
                     .accessibilityLabel("Planned for \(prettyDay(day))")
                     .accessibilityIdentifier("today-task-planned-day-\(capture.id.uuidString)")
             } else if let time = capture.taskPlanning?.plannedTime {
-                Text("Today \(time)").lineLimit(1).fixedSize().frame(minHeight: 32)
+                Text("Today \(time)").lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minHeight: 32)
                     .accessibilityLabel("Planned today at \(time)")
                     .accessibilityIdentifier("today-task-planned-time-\(capture.id.uuidString)")
             }
             if let reminder = capture.reminderAt {
                 Label(reminder.formatted(date: .abbreviated, time: .shortened), systemImage: "bell")
-                    .lineLimit(1).accessibilityLabel("Reminder, \(reminder.formatted(date: .complete, time: .shortened))")
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Reminder, \(reminder.formatted(date: .complete, time: .shortened))")
             }
-        }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
+        }.font(.system(size: zoom.fontSize(11))).monospacedDigit().foregroundStyle(Palette.muted)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today-planning-metadata-\(capture.id.uuidString)")
     }
@@ -285,13 +299,19 @@ struct TodayTaskCard: View {
     }
 
     @ViewBuilder private var menuItems: some View {
-        Text("Captured \(captureReceiptText(capture)) · \(captureTypeLabel(capture.kind))")
-        DaBinMenuAction(copied ? "Copied" : "Copy \(capture.isTask ? "task" : "capture")", systemImage: "doc.on.doc") {
-            if state.copyCapturesToClipboard([capture]) {
-                copied = true
-                Task { @MainActor in try? await Task.sleep(for: .seconds(1.25)); copied = false }
-            }
-        }.accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+        CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true,
+            openingLabel: onOpen == nil ? "Open capture" : capture.isTask ? "Open full task" : "Open full capture",
+            copyTitle: copied ? "Copied" : "Copy \(capture.isTask ? "task" : "capture")",
+            copyAction: {
+                if state.copyCapturesToClipboard([capture]) {
+                    copied = true
+                    Task { @MainActor in try? await Task.sleep(for: .seconds(1.25)); copied = false }
+                }
+            }, extraPlanningActions: AnyView(planningMenuItems), extraOrganizationActions: AnyView(orderingMenuItems),
+            fileSummary: "Captured \(captureReceiptText(capture)) · \(captureTypeLabel(capture.kind))")
+    }
+
+    @ViewBuilder private var planningMenuItems: some View {
         if capture.isTask {
             if !capture.isCompleted {
                 DaBinMenuAction(plannedToday ? "Move to tomorrow" : "Plan for today", systemImage: "calendar") { schedule(offset: plannedToday ? 1 : 0) }
@@ -299,21 +319,19 @@ struct TodayTaskCard: View {
                     .disabled(capture.taskPlanning?.plannedDay == nil)
                 DaBinMenuAction("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
                     .disabled(capture.taskPlanning?.effortMinutes == nil)
-                if let index = reorderIndex {
-                    DaBinMenuAction("Move up", systemImage: "arrow.up") { onMove(index, -1) }
-                        .disabled(index == 0).accessibilityIdentifier("today-move-up-\(capture.id.uuidString)")
-                    DaBinMenuAction("Move down", systemImage: "arrow.down") { onMove(index, 1) }
-                        .disabled(index >= reorderCount - 1).accessibilityIdentifier("today-move-down-\(capture.id.uuidString)")
-                }
             }
-            Divider()
         } else if capture.reminderAt != nil {
             DaBinMenuAction("Snooze until tomorrow", systemImage: "bell.badge") { state.snoozeFollowUp(capture) }
-            Divider()
         }
-        CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true,
-                               openingLabel: onOpen == nil ? "Open capture" : capture.isTask ? "Open full task" : "Open full capture",
-                               includesCopy: false)
+    }
+
+    @ViewBuilder private var orderingMenuItems: some View {
+        if capture.isTask, !capture.isCompleted, let index = reorderIndex {
+            DaBinMenuAction("Move up", systemImage: "arrow.up") { onMove(index, -1) }
+                .disabled(index == 0).accessibilityIdentifier("today-move-up-\(capture.id.uuidString)")
+            DaBinMenuAction("Move down", systemImage: "arrow.down") { onMove(index, 1) }
+                .disabled(index >= reorderCount - 1).accessibilityIdentifier("today-move-down-\(capture.id.uuidString)")
+        }
     }
 
     private func schedule(offset: Int) {
@@ -334,39 +352,122 @@ struct TodayTaskCard: View {
         let children = state.store.attachments(for: capture)
         let text = CaptureCardPreviewPolicy.contentText(capture, attachments: children)
         VStack(alignment: .leading, spacing: 10) {
-            CaptureCardMedia(state: state, capture: capture, attachments: children)
+            if let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: children) {
+                VStack(alignment: .leading, spacing: 6) {
+                    CaptureCardMedia(state: state, capture: capture, attachments: children, previewFocused: true)
+                    if media.aiWork?.path != nil || !children.isEmpty {
+                        BuddyActionFlow(spacing: 6) {
+                            if media.aiWork?.path != nil {
+                                AIWorkCardActions(state: state, capture: media)
+                            }
+                            if !children.isEmpty {
+                                CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: children)
+                            }
+                        }
+                    }
+                }
+            } else if !children.isEmpty {
+                CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: children)
+            }
             if !text.isEmpty && text != CaptureCardPreviewPolicy.title(capture) {
                 Text(verbatim: text).daBinFont(13).textSelection(.enabled)
                     .lineLimit(6).fixedSize(horizontal: false, vertical: true)
-            }
-            if let draft {
-                CaptureDetailPanels(state: state, capture: capture, draft: draft,
-                                    selection: .constant(.comments), showsTabs: false, inlineComments: true)
             }
             if let checklist = capture.taskPlanning?.checklist, !checklist.isEmpty {
                 TaskCardSteps(capture: capture, items: checklist) { item, done in
                     state.setTaskChecklistItem(capture, itemID: item, completed: done)
                 }
             }
-            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: children)
-            if capture.isTask && !capture.isCompleted {
-                TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
-            }
-            BuddyActionFlow(spacing: 8) {
-                Button(capture.isTask ? "Open task" : "Open follow-up", systemImage: "arrow.up.right") {
-                    state.openCapture(capture.id)
-                }.accessibilityIdentifier("orbit-task-action-open-" + capture.id.uuidString)
+            Divider()
+            TaskCardFooterLayout {
+                navigationButton(capture.isTask ? "Open task" : "Open follow-up",
+                                 icon: "arrow.up.right", actionID: "open")
                 if capture.isTask {
-                    Button("Plan & steps", systemImage: "checklist") { state.openCapture(capture.id, focus: "task") }
-                        .accessibilityIdentifier("orbit-task-action-plan-" + capture.id.uuidString)
+                    navigationButton("Plan & steps", icon: "checklist", actionID: "plan", focus: "task")
                 }
-                Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
-                    .accessibilityIdentifier("orbit-task-action-reminder-" + capture.id.uuidString)
-            }.buttonStyle(DaBinActionButtonStyle())
+                navigationButton("Reminder", icon: "bell", actionID: "reminder", focus: "reminder")
+                if capture.isTask && !capture.isCompleted {
+                    TaskFocusControls(state: state, capture: capture, compact: false,
+                                      showsSchedule: false, taskCardStyle: true, fillsFooterCell: true)
+                }
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            if let draft {
+                CaptureDetailPanels(state: state, capture: capture, draft: draft,
+                                    selection: .constant(.comments), showsTabs: false, inlineComments: true,
+                                    persistentCommentComposer: capture.isTask)
+            }
         }
         .task(id: capture.id) { draft = state.detailDraft(for: capture) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orbit-task-detail-" + capture.id.uuidString)
+    }
+
+    private func navigationButton(_ title: String, icon: String, actionID: String, focus: String? = nil) -> some View {
+        Button {
+            state.openCapture(capture.id, focus: focus)
+        } label: {
+            Label(title, systemImage: icon)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(DaBinActionButtonStyle())
+        .accessibilityIdentifier("orbit-task-action-" + actionID + "-" + capture.id.uuidString)
+    }
+}
+
+/// Use the commands' measured widths so a configured timer, localization and
+/// larger text all participate in the choice of columns. Four commands wrap
+/// as two pairs; native controls and their popovers stay mounted on resize.
+private struct TaskCardFooterLayout: Layout {
+    private let gap: CGFloat = 6
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard !ideal.isEmpty else { return [] }
+        for count in [ideal.count, (ideal.count + 1) / 2, 1] {
+            var widths = Array(repeating: CGFloat.zero, count: count)
+            for (index, size) in ideal.enumerated() {
+                let column = index % count
+                widths[column] = max(widths[column], size)
+            }
+            let required = widths.reduce(0, +) + CGFloat(count - 1) * gap
+            guard required <= width || count == 1 else { continue }
+            let extra = (width - required) / CGFloat(count)
+            widths = widths.map { max(0, $0 + extra) }
+
+            var result: [CGRect] = []
+            var y: CGFloat = 0
+            for first in stride(from: 0, to: ideal.count, by: count) {
+                let end = min(first + count, ideal.count)
+                var rowHeight: CGFloat = 0
+                var x: CGFloat = 0
+                for index in first..<end {
+                    let cellWidth = widths[index - first]
+                    let size = subviews[index].sizeThatFits(.init(width: cellWidth, height: nil))
+                    result.append(CGRect(x: x, y: y, width: cellWidth, height: size.height))
+                    rowHeight = max(rowHeight, size.height)
+                    x += cellWidth + gap
+                }
+                y += rowHeight + gap
+            }
+            return result
+        }
+        return []
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let intrinsic = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
+            + CGFloat(max(0, subviews.count - 1)) * gap
+        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? intrinsic
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 

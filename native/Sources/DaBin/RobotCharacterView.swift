@@ -467,8 +467,8 @@ final class RobotCharacterView: NSView {
         artLayer.addSublayer(bodyLayer)
 
         islandGripLayer.path = Self.islandGripPath()
-        islandGripLayer.fillColor = Self.color(0xB99CCF)
-        islandGripLayer.strokeColor = Self.color(0x483556)
+        islandGripLayer.fillColor = color(0xB99CCF)
+        islandGripLayer.strokeColor = color(0x483556)
         islandGripLayer.lineWidth = 1
         islandGripLayer.opacity = 0
         artLayer.addSublayer(islandGripLayer)
@@ -511,7 +511,7 @@ final class RobotCharacterView: NSView {
 
     private func configureShadow() {
         shadowLayer.path = CGPath(ellipseIn: CGRect(x: 14, y: 71.5, width: 36, height: 5), transform: nil)
-        shadowLayer.fillColor = Self.color(0x261E32, alpha: 1)
+        shadowLayer.fillColor = color(0x261E32, alpha: 1)
         shadowLayer.opacity = 0.18
     }
 
@@ -546,9 +546,9 @@ final class RobotCharacterView: NSView {
             eye.position = original.position
             eye.path = original.path
             eye.fillColor = original.fillColor
-            eye.strokeColor = Self.color(0x423448)
+            eye.strokeColor = color(0x423448)
             eye.lineWidth = 0.7
-            eye.shadowColor = Self.color(0x423448)
+            eye.shadowColor = color(0x423448)
             eye.shadowRadius = 0.9
             eye.shadowOffset = .zero
             eye.opacity = 0
@@ -558,7 +558,7 @@ final class RobotCharacterView: NSView {
 
     private func eyeColor(brightness: CGFloat) -> CGColor {
         let amount = min(1.35, max(0.75, brightness.isFinite ? brightness : 1))
-        let base = NSColor(cgColor: Self.color(QuietOrbitVisualStyle.eye)) ?? .systemMint
+        let base = NSColor(cgColor: color(QuietOrbitVisualStyle.eye)) ?? .systemMint
         return (base.blended(withFraction: min(1, max(0, (amount - 1) / 0.35)), of: .white) ?? base).cgColor
     }
 
@@ -675,8 +675,8 @@ final class RobotCharacterView: NSView {
         // carries the user's clipboard text or screenshot pixels.
         intakeLayer.path = CGPath(roundedRect: CGRect(x: 28, y: 39, width: 8, height: 11),
                                   cornerWidth: 0.8, cornerHeight: 0.8, transform: nil)
-        intakeLayer.fillColor = Self.color(0xFBF7FF)
-        intakeLayer.strokeColor = Self.color(0x8E7AA7)
+        intakeLayer.fillColor = color(0xFBF7FF)
+        intakeLayer.strokeColor = color(0x8E7AA7)
         intakeLayer.lineWidth = 0.8
         intakeLayer.opacity = 0
     }
@@ -694,28 +694,28 @@ final class RobotCharacterView: NSView {
         artLayer.addSublayer(autoTokenLayer)
         configureAutomaticCountBadge()
         autoCountLayer.alignmentMode = .center
-        autoCountLayer.foregroundColor = Self.color(0xFFFFFF)
-        autoCountLayer.backgroundColor = Self.color(0x51346F)
+        autoCountLayer.foregroundColor = color(0xFFFFFF)
+        autoCountLayer.backgroundColor = color(0x51346F)
         autoCountLayer.cornerRadius = 4
         autoCountLayer.contentsScale = 2
         autoCountLayer.isHidden = true
         for prop in [autoPropLayer, autoPropDetailLayer] {
-            prop.strokeColor = Self.color(0x4A385A)
+            prop.strokeColor = color(0x4A385A)
             prop.lineWidth = 1.1
             prop.lineJoin = .round
             prop.lineCap = .round
             prop.opacity = 0
             autoTokenLayer.addSublayer(prop)
         }
-        autoPropLayer.fillColor = Self.color(0xF8F2FC)
+        autoPropLayer.fillColor = color(0xF8F2FC)
         autoPropDetailLayer.fillColor = nil
         autoTokenLayer.addSublayer(autoCountLayer)
 
         autoSuccessBadgeLayer.path = CGPath(ellipseIn: CGRect(x: 45, y: 5, width: 14, height: 14), transform: nil)
-        autoSuccessBadgeLayer.fillColor = Self.color(0x5C4275, alpha: 0.98)
-        autoSuccessBadgeLayer.strokeColor = Self.color(0xF7F1FC, alpha: 0.92)
+        autoSuccessBadgeLayer.fillColor = color(0x5C4275, alpha: 0.98)
+        autoSuccessBadgeLayer.strokeColor = color(0xF7F1FC, alpha: 0.92)
         autoSuccessBadgeLayer.lineWidth = 1
-        autoSuccessBadgeLayer.shadowColor = Self.color(0x241B2D)
+        autoSuccessBadgeLayer.shadowColor = color(0x241B2D)
         autoSuccessBadgeLayer.shadowOpacity = 0.22
         autoSuccessBadgeLayer.shadowRadius = 2
         autoSuccessBadgeLayer.shadowOffset = CGSize(width: 0, height: 1)
@@ -728,7 +728,7 @@ final class RobotCharacterView: NSView {
         check.addLine(to: CGPoint(x: 56.5, y: 9))
         autoSuccessCheckLayer.path = check
         autoSuccessCheckLayer.fillColor = nil
-        autoSuccessCheckLayer.strokeColor = Self.color(0xFFFFFF)
+        autoSuccessCheckLayer.strokeColor = color(0xFFFFFF)
         autoSuccessCheckLayer.lineWidth = 1.7
         autoSuccessCheckLayer.lineCap = .round
         autoSuccessCheckLayer.lineJoin = .round
@@ -745,7 +745,7 @@ final class RobotCharacterView: NSView {
         }
         autoFlashLayer.path = flash
         autoFlashLayer.fillColor = nil
-        autoFlashLayer.strokeColor = Self.color(0xFFF4B5)
+        autoFlashLayer.strokeColor = color(0xFFF4B5)
         autoFlashLayer.lineWidth = 1.8
         autoFlashLayer.lineCap = .round
         autoFlashLayer.opacity = 0
@@ -754,7 +754,7 @@ final class RobotCharacterView: NSView {
         autoConfettiLayer.frame = CGRect(origin: .zero, size: Self.designSize)
         autoConfettiLayer.opacity = 0
         artLayer.addSublayer(autoConfettiLayer)
-        let colors = [Self.color(0xD7F4EF), Self.color(0xC9A9DD), Self.color(0xFFD773)]
+        let colors = [color(0xD7F4EF), color(0xC9A9DD), color(0xFFD773)]
         let points = [CGPoint(x: 22, y: 25), CGPoint(x: 28, y: 21), CGPoint(x: 35, y: 23),
                       CGPoint(x: 42, y: 26), CGPoint(x: 25, y: 31), CGPoint(x: 39, y: 32)]
         for (index, point) in points.enumerated() {
@@ -1287,12 +1287,12 @@ final class RobotCharacterView: NSView {
         for index in 0..<2 {
             let arm = hangingArms[index]
             arm.fillColor = nil
-            arm.strokeColor = Self.color(0x483556)
+            arm.strokeColor = color(0x483556)
             arm.lineWidth = 5.2
             arm.lineCap = .round
             let highlight = hangingArmHighlights[index]
             highlight.fillColor = nil
-            highlight.strokeColor = Self.color(0xB99CCF)
+            highlight.strokeColor = color(0xB99CCF)
             highlight.lineWidth = 3.2
             highlight.lineCap = .round
             artLayer.insertSublayer(arm, below: bodyLayer)
@@ -1306,8 +1306,8 @@ final class RobotCharacterView: NSView {
                 fingers.addLine(to: CGPoint(x: x, y: 1.8))
             }
             hand.path = fingers
-            hand.fillColor = Self.color(0xCEB6DE)
-            hand.strokeColor = Self.color(0x483556)
+            hand.fillColor = color(0xCEB6DE)
+            hand.strokeColor = color(0x483556)
             hand.lineWidth = 1.1
             artLayer.addSublayer(hand)
         }
@@ -2095,11 +2095,8 @@ final class RobotCharacterView: NSView {
         return path
     }
 
-    private static func color(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
-        CGColor(red: CGFloat((hex >> 16) & 255) / 255,
-                green: CGFloat((hex >> 8) & 255) / 255,
-                blue: CGFloat(hex & 255) / 255,
-                alpha: alpha)
+    private func color(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
+        QuietOrbitVisualStyle.color(hex, alpha: alpha)
     }
 }
 

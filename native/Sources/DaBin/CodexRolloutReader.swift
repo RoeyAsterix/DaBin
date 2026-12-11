@@ -427,14 +427,14 @@ enum CodexRolloutReader {
                         firstPrompt = nil
                     }
                 case "user_message" where !session.paginated:
-                    if firstPrompt == nil, let current = turnID,
+                    if publicDelivery(payload), firstPrompt == nil, let current = turnID,
                        payload["turn_id"] == nil || payload["turn_id"] as? String == current {
                         firstPrompt = visibleUserText(payload["message"] as? String).flatMap(shortTitle)
                     }
                 case "item_completed" where session.paginated:
                     if firstPrompt == nil, let current = turnID, payload["thread_id"] as? String == session.id,
                        payload["turn_id"] as? String == current, let item = payload["item"] as? Object,
-                       item["type"] as? String == "UserMessage" {
+                       item["type"] as? String == "UserMessage", publicDelivery(item) {
                         firstPrompt = visibleUserText(userText(item)).flatMap(shortTitle)
                     }
                 default: break

@@ -651,6 +651,40 @@ struct CodexRolloutReaderTests {
         }
     }
 
+    static func visibleCatalogTitles(_ workspace: URL) throws {
+        func title(_ rows: [Object]) throws -> String? {
+            let path = workspace.appendingPathComponent(UUID().uuidString + ".jsonl")
+            try bytes(rows).write(to: path)
+            defer { try? FileManager.default.removeItem(at: path) }
+            let file = try FileHandle(forReadingFrom: path)
+            defer { try? file.close() }
+            return try CodexRolloutReader.chatInfo(file: file)?.title
+        }
+        let hidden: [Object] = [["delivery": "async"], ["moderation": ["moderated": true]]]
+        for fields in hidden {
+            let privatePrompt = event("user_message", ["message": "PRIVATE_TITLE"].merging(fields) { _, new in new })
+            let legacy = [metadata(workspace), start("title"), privatePrompt, prompt("Visible chat title"), end("title")]
+            try expect(try title(legacy) == "Visible chat title",
+                       "Legacy catalog names exclude internal delivery and moderated prompts")
+            let onlyHidden = [metadata(workspace), start("title"), privatePrompt, end("title")]
+            try expect(try title(onlyHidden)?.contains("PRIVATE_TITLE") == false,
+                       "A hidden-only conversation uses its neutral fallback title")
+
+            func item(_ text: String, _ additions: Object = [:]) -> Object {
+                let content: Object = ["type": "UserMessage", "content": [["type": "text", "text": text]]]
+                return event("item_completed", ["thread_id": "thread", "turn_id": "title",
+                    "item": content.merging(additions) { _, new in new }])
+            }
+            let paged = [metadata(workspace, ["history_mode": "paginated"]), start("title"),
+                         item("PRIVATE_TITLE", fields), item("Visible paginated title"), end("title")]
+            try expect(try title(paged) == "Visible paginated title",
+                       "Paginated catalog names use the same public-delivery boundary as the chat reader")
+        }
+        let nullFlags = event("user_message", ["message": "Visible with empty flags", "delivery": NSNull(), "moderation": NSNull()])
+        try expect(try title([metadata(workspace), start("title"), nullFlags, end("title")]) == "Visible with empty flags",
+                   "Null delivery and moderation flags retain ordinary user-facing titles")
+    }
+
     static func main() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DaBin-rollout-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -659,6 +693,7 @@ struct CodexRolloutReaderTests {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
         try await classic(workspace)
         try await privacy(workspace)
+        try visibleCatalogTitles(workspace)
         try await paginated(workspace)
         try await assistantReplies(workspace)
         try await mcpProvenance(workspace)

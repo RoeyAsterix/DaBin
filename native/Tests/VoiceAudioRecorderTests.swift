@@ -1,8 +1,9 @@
 import AppKit
 import AVFoundation
 import Foundation
+import ScreenCaptureKit
 
-/// Synthetic PCM only. Never calls start() with an enabled input, requests TCC
+/// Synthetic PCM and injected device responses only. Never requests TCC
 /// access, opens a microphone/SCStream, plays sound, or touches the user archive.
 @main struct VoiceAudioRecorderTests {
     private static var checks = 0
@@ -64,6 +65,9 @@ import Foundation
         print("VOICE_FIXTURE \(root.path)")
         defer { if ProcessInfo.processInfo.environment["DABIN_VOICE_QA_KEEP"] != "1" { try? FileManager.default.removeItem(at: root) } }
         try await passiveLifecycle(root)
+        try await recordingRoutesAndAccess(root)
+        if #available(macOS 14.2, *) { try await callbackAndSignal(root) }
+        try await deviceClockDrift(root)
         try await alignedPauseAndMix(root)
         try await producerBufferReuse(root)
         try await concurrentSchedulingTarget(root)
@@ -71,6 +75,108 @@ import Foundation
         try await boundsAndDamage(root)
         try await abruptExitRecovery(root)
         print("PASS: \(checks) voice audio lifecycle, PCM alignment, mix, bounded-storage and recovery assertions (synthetic input only)")
+    }
+
+    private actor FakeInput: VoiceSystemAudioInput {
+        private(set) var events = [String]()
+        var deny = true
+        func start() throws {
+            events.append("start")
+            if deny { deny = false; throw VoiceAudioRecorderError.systemPermission }
+        }
+        func pause() { events.append("pause") }
+        func close() { events.append("close") }
+    }
+
+    @MainActor private static func recordingRoutesAndAccess(_ root: URL) async throws {
+        let skip: () -> Bool = { fatalError("Unexpected screen preflight") }
+        try expect(VoiceSystemAudioRoute.resolve(enabled: false, supportsTap: true, screenGranted: skip) == .disabled,
+                   "Microphone alone never requests Mac audio or screen access")
+        try expect(VoiceSystemAudioRoute.resolve(enabled: true, supportsTap: false, screenGranted: skip) == .screenKit,
+                   "macOS 14.0 and 14.1 ask ScreenCaptureKit directly")
+        try expect(VoiceSystemAudioRoute.resolve(enabled: true, supportsTap: true, screenGranted: { false }) == .audioTap,
+                   "Negative screen preflight must not deny Mac audio")
+        try expect(VoiceSystemAudioRoute.resolve(enabled: true, supportsTap: true, screenGranted: { true }) == .screenKit,
+                   "Reuse existing screen recording access")
+        let denied = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
+        try expect(VoiceSystemAudioRoute.recordingError(denied).localizedDescription == VoiceAudioRecorderError.systemPermission.localizedDescription,
+                   "An explicit macOS denial has actionable instructions")
+        let other = NSError(domain: "storage", code: denied.code)
+        try expect((VoiceSystemAudioRoute.recordingError(other) as NSError).domain == "storage",
+                   "Unrelated failures never ask for screen permission")
+        let input = FakeInput()
+        var writer: VoiceAudioFileWriter?
+        let recorder = VoiceAudioRecorder(microphoneAccess: { false }, systemRoute: { enabled in
+            precondition(enabled); return .audioTap
+        }, makeSystemInput: { sink in writer = sink; return input })
+        do { try await recorder.start(in: root); throw CocoaError(.fileReadUnknown) }
+        catch VoiceAudioRecorderError.microphonePermission { }
+        try expect(recorder.state == .failed && writer == nil, "Denied mic must not open Mac audio")
+        do { try await recorder.start(in: root, includeMicrophone: false); throw CocoaError(.fileReadUnknown) }
+        catch VoiceAudioRecorderError.systemPermission { }
+        try expect(recorder.state == .failed && recorder.recoverableDirectoryURL == nil
+                   && (try FileManager.default.contentsOfDirectory(atPath: root.path)).isEmpty,
+                   "Rejected tap leaves no bogus recording for Retry saving")
+        try await recorder.start(in: root, includeMicrophone: false)
+        try expect(recorder.isRecording, "A new Start retries device access without restarting DaBin")
+        writer?.append(tone(frames: 4800, channels: 2), source: .system, hostTime: VoiceAudioFileWriter.hostTime)
+        try await Task.sleep(for: .milliseconds(140))
+        try await recorder.pause()
+        try await recorder.resume()
+        writer?.append(tone(frames: 4800, channels: 2), source: .system, hostTime: VoiceAudioFileWriter.hostTime)
+        guard let result = try await recorder.stop() else { throw VoiceAudioRecorderError.noAudio }
+        let events = await input.events
+        try expect(events == ["start", "close", "start", "pause", "start", "close"], "Release every tap once, including failed preparation")
+        try expect(result.microphoneAudioURL == nil && (try VoiceAudioCheck.signal(at: result.url)) == .audible,
+                   "Stop produces an audible mix without a microphone")
+        await recorder.cancel()
+        try expect(!FileManager.default.fileExists(atPath: result.directoryURL.path), "Discard removes the test clip")
+    }
+
+    @available(macOS 14.2, *)
+    private static func callbackAndSignal(_ root: URL) async throws {
+        let writer = try VoiceAudioFileWriter(parent: root)
+        let buffer = tone(frames: 12000, channels: 2)
+        let input = VoiceSystemAudioTap.receive(buffer.format, writer)
+        var time = AudioTimeStamp()
+        time.mFlags = .hostTimeValid
+        time.mHostTime = mach_absolute_time()
+        let host = AVAudioTime.seconds(forHostTime: time.mHostTime)
+        writer.begin(at: host)
+        let output = tone(frames: 16)
+        withUnsafePointer(to: &time) { stamp in
+            input(stamp, buffer.audioBufferList, stamp, output.mutableAudioBufferList, stamp)
+        }
+        let silence = tone(frames: 12000, frequency: 0)
+        writer.append(silence, source: .microphone, hostTime: host)
+        writer.pause(at: host + 0.25)
+        let tracks = try await writer.finish(interruption: nil)
+        let recording = try await VoiceAudioFileWriter.mix(tracks)
+        let report = try await VoiceAudioCheck.report(for: recording, configuration: .init())
+        try expect(report == "Mac audio: sound detected\nMicrophone: silent", "Real HAL block distinguishes silence from audible PCM")
+        try expect(try VoiceAudioCheck.signal(at: nil) == .missing, "Missing callbacks never produce a false positive")
+        try expect(!writer.discardEmptySetup() && FileManager.default.fileExists(atPath: recording.url.path),
+                   "Never remove retained samples during setup cleanup")
+    }
+
+    private static func deviceClockDrift(_ root: URL) async throws {
+        for ppm in [-25, 25] {
+            let writer = try VoiceAudioFileWriter(parent: root)
+            let buffer = tone(frames: 480, channels: 2)
+            let clock = VoiceAudioFileWriter.hostTime
+            let period = 0.01 / (1 + Double(ppm) / 1_000_000)
+            writer.begin(at: clock)
+            for i in 0..<9_000 {
+                writer.append(buffer, source: .system, hostTime: clock + Double(i) * period)
+                if i % 6 == 5 { await writer.waitForPendingWrites() }
+            }
+            let duration = 9_000 * period
+            writer.pause(at: clock + duration)
+            let tracks = try await writer.finish(interruption: nil)
+            try expect(tracks.interruption == nil && abs(tracks.duration - duration) < 0.0011,
+                       "A 90-second stream with a \(ppm) ppm clock offset stays aligned without interrupting speech")
+            try expect(buffer.frameLength == 480, "Drift correction leaves producer memory intact")
+        }
     }
 
     private static func abruptWriter(_ root: URL) async throws {

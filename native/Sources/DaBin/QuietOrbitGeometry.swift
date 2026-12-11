@@ -17,14 +17,16 @@ enum QuietOrbitPerch: String, CaseIterable {
     }
 
     fileprivate var referenceVisibleOffset: CGPoint {
+        // Widen horizontal reactions by one quarter while keeping the same
+        // robot size, vertical clearance and tucked positions.
         switch self {
-        case .upperLeft: return CGPoint(x: -18, y: 0)
-        case .left: return CGPoint(x: -12, y: 3)
-        case .lowerLeft: return CGPoint(x: -6, y: 6)
+        case .upperLeft: return CGPoint(x: -22.5, y: 0)
+        case .left: return CGPoint(x: -15, y: 3)
+        case .lowerLeft: return CGPoint(x: -7.5, y: 6)
         case .bottom: return CGPoint(x: 0, y: 9)
-        case .lowerRight: return CGPoint(x: 6, y: 6)
-        case .right: return CGPoint(x: 12, y: 3)
-        case .upperRight: return CGPoint(x: 18, y: 0)
+        case .lowerRight: return CGPoint(x: 7.5, y: 6)
+        case .right: return CGPoint(x: 15, y: 3)
+        case .upperRight: return CGPoint(x: 22.5, y: 0)
         }
     }
 

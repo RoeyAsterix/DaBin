@@ -1396,17 +1396,40 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         await settle(host, rounds: 2)
         let firstRange = (linkedText as NSString).range(of: firstURL.absoluteString)
         let secondRange = (linkedText as NSString).range(of: secondURL.absoluteString)
-        let firstAttribute = storage.attribute(.link, at: firstRange.location, effectiveRange: nil)
-        try expect(retained() && reader.string == linkedText && firstAttribute != nil,
-                   "Replacing full text and link applies native attributes on the retained reader/storage")
+        func target(_ range: NSRange) -> URL? {
+            storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL
+        }
+        try expect(retained() && reader.string == linkedText
+            && target(firstRange) == firstURL && target(secondRange) == secondURL,
+                   "The original and the other visible web address both point to their own destinations")
         content.capture = Capture(kind: .link, originalURL: secondURL.absoluteString, title: "Fictional replacement link")
         await settle(host, rounds: 2)
         try expect(retained() && reader.string == linkedText
-            && storage.attribute(.link, at: firstRange.location, effectiveRange: nil) == nil
-            && storage.attribute(.link, at: secondRange.location, effectiveRange: nil) != nil,
-                   "A same-text link change removes the old native link and installs the new target without stale cache reuse")
+            && target(firstRange) == firstURL && target(secondRange) == secondURL,
+                   "Changing the primary link cannot disable or retarget another visible URL")
         try expect(reader.selectedRange() == NSRange(location: 4, length: 8) && reader.isSelectable && !reader.isEditable,
                    "Text/link invalidation preserves native selection and readonly selectable ownership")
+
+        // Isolate primary-link invalidation using internal addresses with no dot.
+        // Unlike public URLs, these are only linked by the explicit capture target.
+        let primary = URL(string: "https://intranet/first")!
+        let replacement = URL(string: "https://intranet/second")!
+        let internalText = primary.absoluteString + "\n" + replacement.absoluteString
+        let oldRange = (internalText as NSString).range(of: primary.absoluteString)
+        let newRange = (internalText as NSString).range(of: replacement.absoluteString)
+        content.text = internalText
+        content.capture = Capture(kind: .link, originalURL: primary.absoluteString, title: "First internal link")
+        await settle(host, rounds: 2)
+        try expect(retained() && reader.string == internalText && target(oldRange) == primary
+            && storage.attribute(.link, at: newRange.location, effectiveRange: nil) == nil,
+                   "Replacing text discards both previously detected web targets")
+        reader.setSelectedRange(NSRange(location: 4, length: 8))
+        content.capture = Capture(kind: .link, originalURL: replacement.absoluteString, title: "Second internal link")
+        await settle(host, rounds: 2)
+        try expect(retained() && reader.string == internalText
+            && storage.attribute(.link, at: oldRange.location, effectiveRange: nil) == nil
+            && target(newRange) == replacement && reader.selectedRange() == NSRange(location: 4, length: 8),
+                   "A same-text link change removes the old explicit link and installs the new target without stale cache reuse")
     }
 
     private static func checkCoupledTextReadingAnchor(store: CaptureStore) async throws {

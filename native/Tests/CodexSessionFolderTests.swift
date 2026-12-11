@@ -176,8 +176,7 @@ struct CodexSessionFolderTests {
         let link = account.appendingPathComponent("My Codex")
         try fm.createSymbolicLink(at: link, withDestinationURL: codex)
         let configured = CodexSessionFolder.defaultLocation(configuredHome: "~/My Codex", userHome: account)
-        try expect(try configured.map(AIWorkExportFolder.workspacePath) == path &&
-                   (configured.flatMap(CodexSessionFolder.automaticallyAccessibleLocation)) != nil,
+        try expect(try configured.map(AIWorkExportFolder.workspacePath) == path,
                    "A configured tilde path through a linked home resolves once to the real sessions directory")
         for wrong in [day, day.deletingLastPathComponent(), day.deletingLastPathComponent().deletingLastPathComponent()] {
             do { _ = try CodexSessionFolder.resolveSelection(wrong); throw Failure(description: "A date folder cannot authorize the entire history") }
@@ -243,6 +242,236 @@ struct CodexSessionFolderTests {
         catch is POSIXError { }
     }
 
+    static func checkSelectedChatWithDamagedHistory(in root: URL) async throws {
+        typealias Row = [String: Any]
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = "/fictional/selected-chat"
+        func encoded(_ rows: [Row]) throws -> Data {
+            var data = Data()
+            for row in rows { data.append(try JSONSerialization.data(withJSONObject: row)); data.append(10) }
+            return data
+        }
+        func session(_ thread: String, prompt: String) throws -> Data {
+            try encoded([
+                ["type": "session_meta", "payload": ["id": thread, "cwd": workspace, "source": "cli"]],
+                ["type": "event_msg", "payload": ["type": "task_started", "turn_id": "turn", "started_at": 1_780_000_000]],
+                ["type": "event_msg", "payload": ["type": "user_message", "turn_id": "turn", "message": prompt]],
+                ["type": "event_msg", "payload": ["type": "task_complete", "turn_id": "turn"]]
+            ])
+        }
+        let broken = root.appendingPathComponent("rollout-000-unreadable.jsonl.zst")
+        try Data([0x28, 0xb5]).write(to: broken)
+        let decoder = try CodexZstdInput(file: FileHandle(forReadingFrom: broken))
+        defer { try? decoder.close() }
+        do {
+            _ = try decoder.read(upToCount: 64)
+            throw Failure(description: "The isolated damaged header must reproduce a decoder error")
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadCorruptFileError { }
+
+        let healthy = root.appendingPathComponent("rollout-healthy.jsonl")
+        try session("healthy", prompt: "Visible selected conversation").write(to: healthy)
+        try session("other", prompt: "UNRELATED_PRIVATE_CONVERSATION").write(to: root.appendingPathComponent("rollout-other.jsonl"))
+        let messages = try await CodexSessionFolder.visibleMessages(in: root, workspace: workspace, threadID: "healthy", since: nil)
+        try expect(messages.map(\.text) == ["Visible selected conversation"],
+                   "A damaged unrelated compressed header does not hide a healthy selected chat or expose other threads")
+        do {
+            _ = try await CodexSessionFolder.visibleMessages(in: root, workspace: workspace, threadID: "unreadable", since: nil)
+            throw Failure(description: "A selected chat with no readable identity must report unavailable")
+        } catch CaptureStoreError.invalidOriginal { }
+
+        var damagedBody = try session("damaged-body", prompt: "Readable prefix must not become a partial success")
+        damagedBody.append(contentsOf: "unreadable-record\n".utf8)
+        try damagedBody.write(to: root.appendingPathComponent("rollout-damaged-body.jsonl"))
+        do {
+            _ = try await CodexSessionFolder.visibleMessages(in: root, workspace: workspace, threadID: "damaged-body", since: nil)
+            throw Failure(description: "An identified selected chat with damaged content must fail explicitly")
+        } catch CaptureStoreError.invalidOriginal { }
+        let after = try await CodexSessionFolder.visibleMessages(in: root, workspace: workspace, threadID: "healthy", since: nil)
+        try expect(after.map(\.text) == messages.map(\.text), "An unrelated damaged body is never parsed for the selected chat")
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await CodexSessionFolder.visibleMessages(in: root, workspace: workspace, threadID: "healthy", since: nil)
+        }
+        do { try await cancelled.value; throw Failure(description: "Cancelled conversation discovery must not continue") }
+        catch is CancellationError { }
+    }
+
+    static func checkExchangeInventory(in root: URL) async throws {
+        typealias Row = [String: Any]
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = "/fictional/exchange-dates", other = "/fictional/other-project"
+        func header(_ thread: String = "chosen-chat", workspace path: String? = nil, extra: Row = [:]) -> Row {
+            let metadata: Row = ["id": thread, "cwd": path ?? workspace, "source": "cli"]
+            return ["type": "session_meta", "payload": metadata.merging(extra) { _, new in new }]
+        }
+        func event(_ type: String, _ fields: Row) -> Row {
+            ["type": "event_msg", "payload": ["type": type].merging(fields) { _, new in new }]
+        }
+        func turn(_ id: String, at time: Int?, fields: Row = [:], file: Bool = false,
+                  context: String? = nil, completion: String? = "task_complete") -> [Row] {
+            var start: Row = ["turn_id": id]
+            if let time { start["started_at"] = time }
+            var rows = [event("task_started", start)]
+            if let context { rows.append(["type": "turn_context", "payload": ["turn_id": id, "cwd": context]]) }
+            let prompt: Row = ["turn_id": id, "message": "PRIVATE_TEST_PROMPT_" + id]
+            rows.append(event("user_message", prompt.merging(fields) { _, new in new }))
+            if file {
+                rows.append(event("patch_apply_end", ["turn_id": id, "success": true, "status": "completed",
+                    "changes": ["private-output.md": ["type": "add", "content": "fixture bytes"]]]))
+            }
+            if let completion { rows.append(event(completion, ["turn_id": id])) }
+            return rows
+        }
+        func write(_ name: String, _ rows: [Row]) throws {
+            var data = Data()
+            for row in rows { data.append(try JSONSerialization.data(withJSONObject: row)); data.append(10) }
+            let path = root.appendingPathComponent("rollout-" + name + ".jsonl")
+            try data.write(to: path)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_900_000_000)], ofItemAtPath: path.path)
+        }
+        let discussion = turn("discussion", at: 100)
+        let delivery = turn("delivery", at: 200, file: true)
+        let tied = turn("another-at-same-time", at: 200)
+        try write("first", [header()] + discussion + delivery + tied
+            + turn("internal", at: 300, fields: ["delivery": "async"])
+            + turn("moderated", at: 400, fields: ["moderation": ["moderated": true]])
+            + turn("aborted", at: 500, completion: "task_aborted")
+            + turn("undated", at: nil)
+            + turn("unfinished", at: 600, completion: nil))
+        try write("copied", [header()] + discussion + delivery)
+        try write("foreign-thread", [header("other-chat")] + turn("foreign", at: 150))
+        try write("subagent", [header("child", extra: ["source": ["subagent": "review"]])] + turn("child", at: 150))
+        try write("moved", [header(workspace: other)] + turn("other-project", at: 150)
+            + turn("moved-discussion", at: 800, context: workspace))
+        let entries = try CodexSessionFolder.entries(in: root, since: nil)
+        let cache = root.appendingPathComponent("cache")
+        let inventory = try await CodexChatInventory.read(thread: "chosen-chat", workspace: workspace,
+                                                          in: root, entries: entries, cache: cache)
+        let all = inventory.exchangeCounts(since: nil)
+        try expect(all.total == 4 && all.matching == 4,
+                   "Completed discussion-only turns count, duplicate rollouts deduplicate by turn ID, and distinct tied turns remain separate")
+        let first = Date(timeIntervalSince1970: 100), tiedDate = Date(timeIntervalSince1970: 200)
+        let last = Date(timeIntervalSince1970: 800)
+        try expect(inventory.exchangeCounts(since: first, until: tiedDate).matching == 1
+                   && inventory.exchangeCounts(since: tiedDate, until: tiedDate.addingTimeInterval(1)).matching == 2
+                   && inventory.exchangeCounts(since: tiedDate.addingTimeInterval(1), until: last).matching == 0
+                   && inventory.exchangeCounts(since: last).matching == 1,
+                   "Exchange windows use source dates with inclusive start and exclusive end, independently of filesystem modification times")
+        try expect(inventory.files.count == 1 && inventory.counts(since: nil, types: [.png]).matching == 0
+                   && inventory.exchangeCounts(since: first, until: tiedDate).matching == 1,
+                   "File type filters cannot hide a matching discussion-only exchange")
+        let cached = try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+        guard cached.count == 1 else { throw Failure(description: "Expected one private exchange inventory cache") }
+        let cacheText = try String(contentsOf: cached[0], encoding: .utf8)
+        try expect(!cacheText.contains("PRIVATE_TEST_PROMPT") && !cacheText.contains("chosen-chat")
+                   && !cacheText.contains("discussion") && !cacheText.contains("private-output.md") && !cacheText.contains(workspace),
+                   "Persistent exchange summaries contain only source dates and file types, without prompts or source identifiers")
+        let warm = try await CodexChatInventory.read(thread: "chosen-chat", workspace: workspace, in: root, entries: entries, cache: cache)
+        try expect(warm.exchangeCounts(since: tiedDate, until: tiedDate.addingTimeInterval(1)).matching == 2,
+                   "A warm cache preserves exact exchange counts when the date range changes")
+        guard var stale = try JSONSerialization.jsonObject(with: Data(contentsOf: cached[0])) as? Row,
+              var staleInventory = stale["inventory"] as? Row else { throw Failure(description: "Expected versioned cache JSON") }
+        stale["schemaVersion"] = 3
+        staleInventory["exchangeDates"] = []
+        stale["inventory"] = staleInventory
+        try JSONSerialization.data(withJSONObject: stale).write(to: cached[0], options: .atomic)
+        let rebuilt = try await CodexChatInventory.read(thread: "chosen-chat", workspace: workspace, in: root, entries: entries, cache: cache)
+        try expect(rebuilt.exchangeCounts(since: nil).total == 4,
+                   "An older inventory schema cannot silently report no exchanges even when source fingerprints match")
+        try write("conflicting", [header()] + turn("discussion", at: 101))
+        do {
+            let changed = try CodexSessionFolder.entries(in: root, since: nil)
+            _ = try await CodexChatInventory.read(thread: "chosen-chat", workspace: workspace, in: root, entries: changed, cache: cache)
+            throw Failure(description: "Conflicting dates for the same exchange must not silently choose one")
+        } catch CaptureStoreError.invalidOriginal { }
+    }
+
+    @MainActor
+    private static func checkRecentChatReview(in root: URL) async throws {
+        guard case .seconds(15) = CodexHistoryObservation.catchUpInterval(watching: false, importsSelected: false),
+              case .seconds(60) = CodexHistoryObservation.catchUpInterval(watching: true, importsSelected: false),
+              case .seconds(5) = CodexHistoryObservation.catchUpInterval(watching: false, importsSelected: true) else {
+            throw Failure(description: "Recent chats catch up even without native events or active imports")
+        }
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let now = Date()
+        let first = "/test/one/Atlas", second = "/test/two/Atlas", mapped = "/test/Design"
+        func write(_ id: String, workspace: String, date: Date) throws {
+            let url = root.appendingPathComponent("rollout-\(id).jsonl")
+            let row = #"{"type":"session_meta","payload":{"id":"\#(id)","cwd":"\#(workspace)","source":"cli"}}"#
+            try (row + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try files.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        try write("old", workspace: mapped, date: now.addingTimeInterval(-31 * 86_400))
+        try write("first", workspace: first, date: now.addingTimeInterval(-10))
+        try write("second", workspace: second, date: now.addingTimeInterval(-30))
+        try write("saved", workspace: mapped, date: now.addingTimeInterval(-20))
+        let connection = AIWorkSyncController.Connection(bookmark: nil, workspace: mapped, since: nil, paused: false,
+            source: .codexSessions, projects: [.init(workspace: mapped, threadIDs: ["saved"], destination: "Client work", since: nil)])
+        let index = CodexRecentChatIndex(interval: .zero)
+        var authorized = true
+        func refresh() { index.refresh(folder: root) { authorized } }
+        func wait(until condition: @escaping () -> Bool) async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+            while !condition(), .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            try expect(condition(), "Read-only recent chat index did not settle")
+        }
+        refresh()
+        try await wait { index.catalog != nil }
+        guard let initial = index.catalog else { throw Failure(description: "Missing initial chat catalog") }
+        let initialChoices = CodexChatReview.choices(in: initial, connection: connection, projects: ["Atlas", "Client work"], now: now)
+        try expect(initialChoices.map(\.chat.id) == ["first", "second"]
+                   && initialChoices.allSatisfy { $0.destination == nil },
+                   "Discovery excludes older and already selected chats and leaves duplicate source names unmapped")
+        try write("new", workspace: mapped, date: now)
+        refresh()
+        try await wait { index.catalog?.projects.contains { $0.chats.contains { $0.id == "new" } } == true }
+        guard let updated = index.catalog else { throw Failure(description: "Missing updated chat catalog") }
+        let pending = CodexChatReview.choices(in: updated, connection: connection, projects: ["Atlas", "Client work"], now: now)
+        try expect(pending.first?.chat.id == "new" && pending.first?.destination == "Client work",
+                   "A new chat appears first and inherits its existing project mapping")
+        try write("watched", workspace: mapped, date: now)
+        refresh()
+        authorized = false
+        try await wait { index.catalog == nil }
+        try expect(index.catalog == nil, "Revoking source authorization erases the prepared chat list")
+    }
+
+    @MainActor
+    private static func checkSuggestedFolderConsent(in base: URL) async throws {
+        let detected = base.appendingPathComponent("detected/sessions")
+        let alternate = base.appendingPathComponent("alternate/sessions")
+        let unexpected = base.appendingPathComponent("unselected/sessions")
+        var hints: [URL?] = []
+        var resolved: [URL] = []
+        var selection: URL?
+        let picker = CodexHistoryPicker(present: { hint, _ in
+            hints.append(hint)
+            return selection
+        }, resolve: { chosen in
+            resolved.append(chosen)
+            return chosen
+        })
+        let cancelled = try await picker.choose(suggested: detected, purpose: .connect)
+        try expect(cancelled == nil && hints == [detected] && resolved.isEmpty,
+                   "Cancelling a detected tool's picker never resolves or opens its history")
+        selection = alternate
+        let accepted = try await picker.choose(suggested: detected, purpose: .connect)
+        try expect(accepted == alternate && resolved == [alternate],
+                   "A changed selection authorizes only the chosen folder, never the suggestion")
+        let request = CodexImportPresentation(folder: alternate, workspace: nil, freshGrant: true,
+                                               returnsToPreviousView: false, chooseFolder: { _ in nil })
+        try expect(request.hasFreshGrant(for: alternate, reselectedPath: nil) &&
+                   !request.hasFreshGrant(for: detected, reselectedPath: nil),
+                   "The initial picker grant is tied to the selected history")
+        try expect(request.hasFreshGrant(for: detected, reselectedPath: detected.standardizedFileURL.path) &&
+                   !request.hasFreshGrant(for: unexpected, reselectedPath: detected.standardizedFileURL.path),
+                   "An explicit folder change grants only that additional folder")
+    }
+
     static func main() async throws {
         let files = FileManager.default
         let base = files.temporaryDirectory.appendingPathComponent("DaBin-codex-folder-" + UUID().uuidString)
@@ -250,9 +479,13 @@ struct CodexSessionFolderTests {
         let outside = base.appendingPathComponent("elsewhere")
         try files.createDirectory(at: outside, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: base) }
+        try await checkSuggestedFolderConsent(in: base)
+        try await checkRecentChatReview(in: base.appendingPathComponent("recent"))
         try checkFolderPermissions(in: base.appendingPathComponent("location"))
         try await checkHeaderReuse(in: base.appendingPathComponent("header-cache"))
         try await checkCatalog(in: base.appendingPathComponent("catalog"))
+        try await checkSelectedChatWithDamagedHistory(in: base.appendingPathComponent("damaged-history"))
+        try await checkExchangeInventory(in: base.appendingPathComponent("exchange-inventory"))
         let year = "2024/02/29"
         let name = "rollout-2024-02-29T09-00-00-ffcc7ad5-29d6-43c2-ba54-0bd5b3757076.jsonl"
         let testDay = root.appendingPathComponent(year)
@@ -369,9 +602,9 @@ struct CodexSessionFolderTests {
                    "The automatic permission flow targets the local user's hidden sessions folder")
         try expect(CodexSessionFolder.defaultLocation(configuredHome: outside.path, userHome: base)?.path ==
                    outside.appendingPathComponent("sessions").path, "Use the configured absolute Codex home when present")
-        try expect(CodexSessionFolder.automaticallyAccessibleLocation(unsafeRoot) == nil &&
-                   CodexSessionFolder.automaticallyAccessibleLocation(expected) == nil,
-                   "Missing or linked history locations fall back to the macOS permission picker")
+        try expect((try? CodexSessionFolder.resolveSelection(unsafeRoot)) == nil &&
+                   (try? CodexSessionFolder.resolveSelection(expected)) == nil,
+                   "Missing or linked history locations cannot authorize a source")
 
         let cancelled = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

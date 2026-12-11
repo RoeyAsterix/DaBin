@@ -40,6 +40,7 @@ final class OutgoingFileSnapshot: Sendable {
 
     static func prepare(source: URL, filename: String? = nil, stagingRoot: URL? = nil,
                         now: Date = Date(), expected: OriginalVerification? = nil) throws -> OutgoingFileSnapshot {
+        try Task.checkCancellation()
         guard now.timeIntervalSinceReferenceDate.isFinite else { throw CaptureStoreError.invalidManagedPath }
         let original = try regularFile(source)
         let filename = try exportFilename(filename ?? original.lastPathComponent)
@@ -107,12 +108,15 @@ final class OutgoingFileSnapshot: Sendable {
         guard before.st_size == after.st_size,
               before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
               before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
+              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+              before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
               byteCount?.int64Value == Int64(before.st_size) else {
             throw CaptureStoreError.importVerificationFailed
         }
-        if let expected, try OriginalFileStorage.verify(copied) != expected {
+        if let expected, try OriginalFileStorage.verify(copied, checkingCancellation: true) != expected {
             throw CaptureStoreError.importVerificationFailed
         }
+        try Task.checkCancellation()
         let receipt = Receipt(schemaVersion: 1, kind: ownershipKind, id: id, filename: filename,
                               createdAt: now, byteCount: Int64(before.st_size))
         try JSONEncoder().encode(receipt).write(to: directory.appendingPathComponent(receiptName), options: .atomic)
@@ -130,6 +134,7 @@ final class OutgoingFileSnapshot: Sendable {
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
         try buffer.withUnsafeMutableBytes { bytes in
             while true {
+                try Task.checkCancellation()
                 let count = Darwin.read(reader, bytes.baseAddress, bytes.count)
                 if count == 0 { return }
                 if count < 0 {

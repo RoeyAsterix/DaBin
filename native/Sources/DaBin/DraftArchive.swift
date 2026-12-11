@@ -15,6 +15,7 @@ struct ComposerSnapshot: Codable {
     var reminderDate = Date().addingTimeInterval(3600)
     var destination: ComposerDestination?
     var pendingChecklistText: String? = nil
+    var projectWasChosen: Bool? = nil
 }
 struct DetailDraftSnapshot: Codable {
     let captureID: UUID

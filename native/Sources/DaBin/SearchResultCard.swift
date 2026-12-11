@@ -90,10 +90,13 @@ struct SearchResultCard: View {
     private func captureCard(_ entry: SearchEntry) -> some View {
         let capture = entry.capture
         let project = ExplorerQuery.project(of: capture, in: state.store.captures)
-        let excerpt = SearchResultExcerpt.make(entry: entry, query: state.query)
+        let excerpt = SearchResultExcerpt.make(entry: entry, query: state.searchHighlightTerms.joined(separator: " "))
         let selected = state.searchSelectedResultID == item.id
         let category = capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)
         return VStack(alignment: .leading, spacing: 7) {
+            if entry.isVisualMatch {
+                Label("Visual match", systemImage: "photo.badge.magnifyingglass").daBinFont(10).foregroundStyle(Palette.muted)
+            }
             CaptureCardHeader(state: state, capture: capture,
                               open: { openContent(capture) }, select: { selectContent(capture) }) {
                 CaptionSelectionButton(state: state, captures: [capture])
@@ -131,7 +134,7 @@ struct SearchResultCard: View {
                     if let label = excerpt.label {
                         Text(label).font(.system(size: zoom.fontSize(10), weight: .medium)).foregroundStyle(accent)
                     }
-                    Text(excerpt.text).font(.system(size: zoom.fontSize(12))).lineSpacing(zoom.lineSpacing(2))
+                    SearchHighlightText(excerpt.text).font(.system(size: zoom.fontSize(12))).lineSpacing(zoom.lineSpacing(2))
                         .lineLimit(capture.aiWork == nil ? 3 : 2).foregroundStyle(Palette.muted)
                 }.allowsHitTesting(false)
             }
@@ -204,9 +207,13 @@ struct SearchResultCard: View {
                         RichNotePreview(note: note).frame(height: expanded ? 168 : 104)
                             .clipped().allowsHitTesting(false)
                     } else {
-                        Text(SearchResultExcerpt.excerpt(note.text, words: state.query.split(whereSeparator: \.isWhitespace).map(String.init), requiresMatch: false) ?? "")
+                        SearchHighlightText(SearchResultExcerpt.excerpt(note.text, words: state.searchHighlightTerms, requiresMatch: false) ?? "")
                             .font(.system(size: zoom.fontSize(14))).foregroundStyle(Palette.foreground)
                             .lineSpacing(zoom.lineSpacing(2)).lineLimit(6)
+                    }
+                    if note.richTextRTFD != nil, !state.searchHighlightTerms.isEmpty,
+                       let excerpt = SearchResultExcerpt.excerpt(note.text, words: state.searchHighlightTerms, requiresMatch: true) {
+                        SearchHighlightText(excerpt).daBinFont(12).lineLimit(4)
                     }
                     BuddyActionFlow(spacing: 6) {
                         Text("Edited \(note.updatedAt.formatted(date: .omitted, time: .shortened))")

@@ -113,7 +113,7 @@ import SwiftUI
     private static func settle(_ view: NSView) async throws {
         for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
     }
-    private static func nodes(_ host: NSView) -> [SelectionAX] {
+    private static func nodes(_ host: NSObject) -> [SelectionAX] {
         var result: [SelectionAX] = [], seen = Set<ObjectIdentifier>()
         func visit(_ candidate: Any, depth: Int) {
             guard depth < 50, let object = candidate as? NSObject,
@@ -125,7 +125,9 @@ import SwiftUI
             result.append(node); node.children.forEach { visit($0, depth: depth + 1) }
         }
         visit(host, depth: 0)
-        NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
+        if let view = host as? NSView {
+            NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        }
         return result
     }
     private static func find(_ id: String, in host: NSView) async throws -> SelectionAX {
@@ -300,8 +302,8 @@ import SwiftUI
                 !$0.isHiddenOrHasHiddenAncestor && $0.enclosingScrollView != nil &&
                     ($0.documentView?.bounds.height ?? 0) > $0.bounds.height + 1
             }), let document = list.documentView, let outer = list.enclosingScrollView else {
-                throw NSError(domain: "CaptionSelectionInteractionTests", code: 25,
-                    userInfo: [NSLocalizedDescriptionKey: "Missing the card menu’s scrolling command list"])
+                // The grouped root can fit without a scrolling command list.
+                return
             }
             let visible = outer.contentView.bounds
             let commands = outer.contentView.convert(list.bounds, from: list)
@@ -325,6 +327,7 @@ import SwiftUI
         try await clickControl("caption-clear-selection")
 
         try await clickControl("capture-more-" + id)
+        try await clickControl("capture-menu-organize-" + id)
         try await clickChoice("Choose a project")
         // A live resize delivers several intermediate sizes before SwiftUI
         // settles. Keep the same submenu throughout repeated breakpoint crossings.
@@ -340,12 +343,16 @@ import SwiftUI
         try await clickChoice("Project Apricot")
         try expect(caption.projectName == "Project Apricot", "A nested card action files the original capture")
         try await clickControl("capture-more-" + id)
-        try await scrollCommandsToEnd()
-        try await clickChoice("More actions")
+        try await clickControl("capture-menu-organize-" + id)
         try await clickChoice("Back to previous menu")
         try await scrollCommandsToEnd()
-        try await clickChoice("More actions")
-        try await scrollCommandsToEnd()
+        let removalMenu = try await find("bubble-action-menu", in: host)
+        guard let deletion = nodes(removalMenu.object).first(where: { $0.role == "AXButton" && $0.label == "Move to Recently Deleted" }) else {
+            throw NSError(domain: "CaptionSelectionInteractionTests", code: 25,
+                          userInfo: [NSLocalizedDescriptionKey: "Missing the direct deletion command"])
+        }
+        try expect(window.frame.insetBy(dx: -1, dy: -1).contains(deletion.frame),
+                   "The direct deletion command stays inside the compact window")
         try await clickChoice("Move to Recently Deleted")
         try expect(state.pendingRemoval?.id == caption.id && window.attachedSheet != nil,
                    "The last command opens confirmation for the same card using a normal mouse click")
@@ -357,14 +364,35 @@ import SwiftUI
         state.openLibrary()
         state.navigateProject("Project Apricot")
         try await settle(host)
+        func expectProjectFilesMenu(_ stage: String) throws {
+            let controls = nodes(host)
+            let menus = controls.filter { $0.identifier == "bubble-action-menu" }
+            let retainedPage = menus.contains { menu in
+                menu.label == "File & details" && nodes(menu.object).contains {
+                    $0.role == "AXButton" && $0.enabled && $0.label == "Open details"
+                }
+            }
+            let observed = menus.map { menu in
+                menu.label + ": " + nodes(menu.object).filter { $0.role == "AXButton" }
+                    .map { $0.label + " enabled=" + String($0.enabled) + " frame=" + NSStringFromRect($0.frame) }
+                    .joined(separator: "; ")
+            }.joined(separator: " | ")
+            try expect(retainedPage,
+                       "The original project's File & details menu keeps its enabled Open details action "
+                       + stage + "; observed menus: " + observed)
+        }
         try await clickControl("project-more-capture:" + id)
+        try await scrollCommandsToEnd()
+        let projectRoot = try await find("bubble-action-menu", in: host)
+        let filesChoice = try await find("capture-menu-files-" + id, in: host)
+        try expect(filesChoice.enabled && projectRoot.frame.intersection(window.frame).contains(filesChoice.interactionFrame),
+                   "File & details is visible inside the compact project menu before its mouse click")
+        try await click(filesChoice, in: host)
+        try expectProjectFilesMenu("before resizing")
         for size in [NSSize(width: 1500, height: 670), NSSize(width: 400, height: 480)] {
             window.setContentSize(size)
             try await settle(host)
-            let controls = nodes(host)
-            try expect(controls.contains { $0.identifier == "bubble-action-menu" }
-                       && controls.contains { $0.role == "AXButton" && $0.enabled && $0.label == "Open details" },
-                       "The original project's card menu stays open through regrouping and an inspector resize")
+            try expectProjectFilesMenu("after regrouping and inspector resize to " + NSStringFromSize(size))
         }
         try await clickChoice("Open details")
         try expect(state.selectedCapture?.id == caption.id && state.route == .detail,
@@ -465,6 +493,278 @@ import SwiftUI
         }
     }
 
+    /// A recovery/composer cohort owns its own archive and preferences. Reusing
+    /// the suite's offscreen host does not share any records with later tests.
+    @MainActor private final class IsolatedUIFixture {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinRecoveryUI-" + UUID().uuidString)
+        let suite = "DaBinRecoveryUI." + UUID().uuidString
+        let defaults: UserDefaults
+        let store: CaptureStore
+        let previews: PreviewService
+        let auto: AutoCaptureService
+        let state: AppState
+        init() throws {
+            defaults = UserDefaults(suiteName: suite)!
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            store = try CaptureStore(root: root.appendingPathComponent("Archive"), repairArchiveOnOpen: false)
+            previews = PreviewService(store: store, defaults: defaults)
+            auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+                pasteboardProvider: { fatalError("Recovery/composer QA never reads the personal clipboard") }, sourceApplicationProvider: { nil })
+            state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: SelectionFixtureNotifications()), autoCapture: auto,
+                captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Recovery/composer QA never copies private content") }))
+        }
+        func close() {
+            auto.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation(); previews.shutdown()
+            store.cancelArchiveRepair(); defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    /// Recovery commands are exercised on their real screens, including the
+    /// native irreversible-action confirmation. Only fictional local content
+    /// and the suite's existing offscreen window are involved.
+    private static func checkRecoveryScreens(host: NSHostingView<AnyView>) async throws {
+        guard let window = host.window else { throw NSError(domain: "RecoveryUI", code: 1) }
+        let fixture = try IsolatedUIFixture(), state = fixture.state
+        let originalSize = window.frame.size, originalAppearance = window.appearance
+        defer {
+            host.rootView = AnyView(EmptyView()); window.setContentSize(originalSize); window.appearance = originalAppearance
+            state.showingArchivedCards = false; fixture.close()
+        }
+        let artifactPath = ProcessInfo.processInfo.environment["DABIN_RECOVERY_QA_OUTPUT"]
+        if let artifactPath { try FileManager.default.createDirectory(atPath: artifactPath, withIntermediateDirectories: true) }
+        func snapshot(_ name: String) throws {
+            guard let artifactPath, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            if let png = bitmap.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: artifactPath).appendingPathComponent(name + ".png"))
+            }
+        }
+        func checkCommands(_ ids: [String], context: String) async throws {
+            let boundary = window.convertToScreen(host.convert(host.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+            var frames: [NSRect] = []
+            for id in ids {
+                let action = try await find(id, in: host), frame = action.interactionFrame
+                try expect(action.enabled && frame.width >= 31 && frame.height >= 31
+                           && boundary.contains(frame), "\(context): \(id) is a visible enabled action with a 32-point target")
+                for other in frames {
+                    let overlap = frame.intersection(other)
+                    try expect(overlap.isNull || overlap.width <= 1 || overlap.height <= 1,
+                               "\(context): recovery actions keep distinct hit regions")
+                }
+                frames.append(frame)
+            }
+        }
+        func cancelPermanentDelete(_ id: String, context: String) async throws {
+            try await press(id, in: host)
+            guard let sheet = window.attachedSheet, let dialog = sheet.contentView else {
+                throw NSError(domain: "RecoveryUI", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "\(context): permanent deletion did not request confirmation"])
+            }
+            func buttons(_ view: NSView) -> [NSButton] {
+                ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+            }
+            let actions = buttons(dialog)
+            try expect(actions.contains { $0.title == "Delete permanently" },
+                       "\(context): the destructive command remains explicitly named in confirmation")
+            guard let cancel = actions.first(where: { $0.title == "Cancel" }) else {
+                throw NSError(domain: "RecoveryUI", code: 3)
+            }
+            cancel.performClick(nil)
+            try await settle(host)
+            try expect(window.attachedSheet == nil, "\(context): Cancel dismisses permanent-deletion confirmation")
+        }
+        for style in [WorkspaceStyle.classic, .bubble, .orbit] {
+            for width: CGFloat in [380, 760] {
+                let context = "\(style.rawValue)-\(Int(width))-\(width == 760 ? "dark" : "light")"
+                let archiveProject = "Recovery project \(context)"
+                let noteProject = "Recovery notes \(context)"
+                let bytes = Data("Retained original for \(context)".utf8)
+                let file = try await state.store.importData(bytes, filename: "Recovery \(context).bin")
+                let fileID = file.id
+                guard let savedURL = state.store.managedURL(for: file) else { throw NSError(domain: "RecoveryUI", code: 4) }
+                let importedBytes = try Data(contentsOf: savedURL)
+                try expect(importedBytes == bytes, "\(context): the imported fixture starts with exact managed original bytes")
+                try state.workspace.createProject(name: archiveProject, colorHex: WorkspaceStore.defaultProjectColorHex)
+                try state.workspace.setScratchpad(text: "Exact recovery note for \(context)", project: noteProject)
+                let note = state.workspace.scratchpadNote(project: noteProject)
+                _ = try state.store.manageCards(captureIDs: [fileID], notes: [note], action: .archive, workspace: state.workspace)
+                _ = try state.store.manageProject(name: archiveProject, action: .archive, workspace: state.workspace)
+                state.showingArchivedCards = true
+                window.setContentSize(NSSize(width: width, height: 900))
+                window.appearance = NSAppearance(named: width == 760 ? .darkAqua : .aqua)
+                try await mount(ArchivedCardsView(state: state).environment(\.daBinWorkspaceStyle, style)
+                    .preferredColorScheme(width == 760 ? .dark : .light), in: host)
+                let restoreCard = "archived-card-restore-" + fileID.uuidString
+                let restoreNote = "archived-note-restore-" + WorkspaceSnapshot.projectKey(noteProject)
+                let restoreProject = "archived-project-restore-" + archiveProject
+                try await checkCommands(["archived-cards-done", restoreCard, restoreNote, restoreProject,
+                                         "archived-cards-restore-visible"], context: context + " archive")
+                try snapshot("archive-" + context)
+                try await press(restoreCard, in: host)
+                try expect(!state.workspace.isCaptureArchived(file, in: state.store.captures)
+                           && state.workspace.isNoteArchived(project: noteProject),
+                           "\(context): a single-card Restore does not restore the note")
+                try await press(restoreNote, in: host)
+                try expect(!state.workspace.isNoteArchived(project: noteProject)
+                           && state.workspace.isProjectArchived(archiveProject),
+                           "\(context): note Restore remains separate from project Restore")
+                _ = try state.store.manageCards(captureIDs: [fileID], notes: [note], action: .archive, workspace: state.workspace)
+                try await settle(host)
+                try await press("archived-cards-restore-visible", in: host)
+                try expect(!state.workspace.isCaptureArchived(file, in: state.store.captures)
+                           && !state.workspace.isNoteArchived(project: noteProject)
+                           && state.workspace.isProjectArchived(archiveProject),
+                           "\(context): Restore displayed restores cards/notes and leaves the project separate")
+                try await press(restoreProject, in: host)
+                try expect(!state.workspace.isProjectArchived(archiveProject), "\(context): project Restore remains functional")
+                try await press("archived-cards-done", in: host)
+                try expect(!state.showingArchivedCards, "\(context): Done closes archive recovery")
+
+                guard let active = state.store.currentCapture(id: fileID),
+                      let activeURL = state.store.managedURL(for: active) else { throw NSError(domain: "RecoveryUI", code: 5) }
+                let beforeTrash = try Data(contentsOf: activeURL)
+                try expect(beforeTrash == bytes, "\(context): archive restoration retained the exact active original")
+                try state.store.moveToTrash(active)
+                // The archive intentionally relocates owned files when a
+                // receipt enters Recently Deleted. Follow this exact UUID's
+                // committed path, not its now-retired Unfiled URL.
+                guard let trashed = state.store.trashedCaptures.first(where: { $0.id == fileID }),
+                      let trashURL = state.store.managedURL(for: trashed) else { throw NSError(domain: "RecoveryUI", code: 6) }
+                let beforeCancel = try Data(contentsOf: trashURL)
+                try expect(trashed.attachmentRelativePath?.hasPrefix(".Recently Deleted/" + fileID.uuidString + "/") == true
+                           && beforeCancel == bytes,
+                           "\(context): Recently Deleted owns the same receipt and exact original before confirmation")
+                let deletedNote = try state.workspace.trashScratchpad(project: noteProject)
+                try await mount(TrashScreen(state: state).environment(\.daBinWorkspaceStyle, style)
+                    .preferredColorScheme(width == 760 ? .dark : .light), in: host)
+                let restoreDeleted = "trash-restore-" + fileID.uuidString
+                let deleteFile = "trash-delete-" + fileID.uuidString
+                let restoreDeletedNote = "trash-note-restore-" + deletedNote.id.uuidString
+                let deleteNote = "trash-note-delete-" + deletedNote.id.uuidString
+                try await checkCommands([restoreDeleted, deleteFile, restoreDeletedNote, deleteNote], context: context + " trash")
+                try snapshot("recently-deleted-" + context)
+                try await cancelPermanentDelete(deleteFile, context: context + " capture")
+                try await cancelPermanentDelete(deleteNote, context: context + " note")
+                guard let cancelledReceipt = state.store.trashedCaptures.first(where: { $0.id == fileID }),
+                      let cancelledURL = state.store.managedURL(for: cancelledReceipt) else { throw NSError(domain: "RecoveryUI", code: 7) }
+                let retainedAfterCancel = try Data(contentsOf: cancelledURL)
+                try expect(cancelledURL == trashURL
+                           && state.workspace.deletedScratchpads.first(where: { $0.id == deletedNote.id })?.note == deletedNote.note
+                           && retainedAfterCancel == bytes,
+                           "\(context): cancelling both destructive actions keeps the same trash path, note and exact original bytes")
+                try await press(restoreDeleted, in: host)
+                try await press(restoreDeletedNote, in: host)
+                guard let restoredReceipt = state.store.currentCapture(id: fileID),
+                      let restoredURL = state.store.managedURL(for: restoredReceipt) else { throw NSError(domain: "RecoveryUI", code: 8) }
+                let retainedAfterRestore = try Data(contentsOf: restoredURL)
+                try expect(restoredURL == savedURL
+                           && !state.store.trashedCaptures.contains { $0.id == fileID }
+                           && !state.workspace.deletedScratchpads.contains { $0.id == deletedNote.id }
+                           && state.workspace.scratchpad(project: noteProject) == note.text
+                           && retainedAfterRestore == bytes,
+                           "\(context): native Restore recovers the file and note without changing their content")
+            }
+        }
+    }
+
+    private static func checkDailyNoteCreation(host: NSHostingView<AnyView>) async throws {
+        guard let window = host.window else { throw NSError(domain: "NewNoteUI", code: 1) }
+        let fixture = try IsolatedUIFixture(), state = fixture.state
+        let originalSize = window.frame.size, originalAppearance = window.appearance
+        defer {
+            host.rootView = AnyView(EmptyView()); window.setContentSize(originalSize); window.appearance = originalAppearance
+            fixture.close()
+        }
+        let artifactPath = ProcessInfo.processInfo.environment["DABIN_RECOVERY_QA_OUTPUT"]
+        if let artifactPath { try FileManager.default.createDirectory(atPath: artifactPath, withIntermediateDirectories: true) }
+        func editor() throws -> NSTextView {
+            func findEditor(_ view: NSView) -> NSTextView? {
+                if let text = view as? NSTextView, text.isEditable && !text.isFieldEditor { return text }
+                return view.subviews.lazy.compactMap { findEditor($0) }.first
+            }
+            guard let editor = findEditor(host) else { throw NSError(domain: "NewNoteUI", code: 2) }
+            return editor
+        }
+        func type(_ text: String) async throws -> NSTextView {
+            let native = try editor()
+            native.insertText(text, replacementRange: NSRange(location: 0, length: native.string.utf16.count))
+            try await settle(host)
+            try expect(native.string == text && state.newNoteText == text, "The native composer updates the actual draft verbatim")
+            return native
+        }
+        let project = "Fictional freelance identity and packaging project — final approved client collection"
+        try state.workspace.createProject(name: project, colorHex: WorkspaceStore.defaultProjectColorHex)
+        let theme = ThemeSettings(defaults: fixture.defaults, systemDarkMode: false, offersBubbleStyle: true)
+        for style in [WorkspaceStyle.classic, .bubble, .orbit] {
+            theme.setWorkspaceStyle(style)
+            state.openDaily()
+            try expect(state.navigateProject(project), "The empty Day fixture chooses its authored-note destination")
+            state.selectedDay = Date(timeIntervalSince1970: 1_000_000_000)
+            window.setContentSize(NSSize(width: 380, height: 760))
+            try await mount(BoardView(state: state, theme: theme), in: host)
+            let count = state.store.captures.count
+            try await press("daily-new-note", in: host)
+            try expect(state.route == .newNote && state.newNoteProject == project,
+                       "Empty Day opens the real note composer with the current project")
+            let emptySave = try await find("new-note-save", in: host)
+            try expect(!emptySave.enabled, "An empty note cannot be saved")
+            let text = "Fictional \(style.rawValue) follow-up\nApprove the final proof and confirm delivery. ✅"
+            let originalEditor = try await type(text)
+            for width: CGFloat in [380, 760, 380] {
+                window.setContentSize(NSSize(width: width, height: 760))
+                try await settle(host)
+                let native = try editor()
+                try expect(native === originalEditor && native.string == text && state.newNoteText == text
+                           && state.newNoteProject == project && state.route == .newNote,
+                           "\(style.rawValue) at \(Int(width)): resizing preserves the mounted editor, draft and destination")
+                let destination = try await find("new-note-destination", in: host)
+                let cancel = try await find("new-note-cancel", in: host)
+                let save = try await find("new-note-save", in: host)
+                let boundary = window.convertToScreen(host.convert(host.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+                try expect(destination.label == "Save note to " + project && destination.frame.width > 0
+                           && destination.frame.height > 0 && boundary.contains(destination.frame),
+                           "The responsive footer retains its full destination announcement inside the viewport")
+                var frames = [destination.frame]
+                for (control, title, weight) in [(cancel, "Cancel", NSFont.Weight.medium), (save, "Save note", NSFont.Weight.semibold)] {
+                    let frame = control.interactionFrame
+                    let readableWidth = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: weight)]).width + 18
+                    try expect(control.enabled && frame.height >= 31 && frame.width >= readableWidth && boundary.contains(frame),
+                               "\(style.rawValue) at \(Int(width)): \(title) remains readable and reachable beside a long project")
+                    for other in frames {
+                        let overlap = frame.intersection(other)
+                        try expect(overlap.isNull || overlap.width <= 1 || overlap.height <= 1,
+                                   "The destination and command targets never overlap")
+                    }
+                    frames.append(frame)
+                }
+                if width == 380 {
+                    try expect(destination.frame.minY >= max(cancel.interactionFrame.maxY, save.interactionFrame.maxY) - 1,
+                               "At 380 points, the long destination receives its own row above the commands")
+                }
+                if let artifactPath, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    if let png = bitmap.representation(using: .png, properties: [:]) {
+                        try png.write(to: URL(fileURLWithPath: artifactPath).appendingPathComponent("new-note-\(style.rawValue)-\(Int(width)).png"))
+                    }
+                }
+            }
+            try await press("new-note-save", in: host)
+            try expect(state.store.captures.count == count + 1
+                       && state.store.captures.contains { $0.originalText == text && $0.projectName == project && !$0.isTask }
+                       && state.newNoteText.isEmpty && state.route == .daily,
+                       "Saving through the native command creates exactly one caption in its disclosed project")
+            let savedIDs = Set(state.store.captures.map(\.id))
+            try await press("daily-new-note", in: host)
+            _ = try await type("Fictional draft to cancel without saving")
+            try await press("new-note-cancel", in: host)
+            try expect(state.route == .daily && state.newNoteText.isEmpty && state.newNoteProject == nil
+                       && Set(state.store.captures.map(\.id)) == savedIDs,
+                       "Cancel clears only the new draft, returns to Day and preserves every saved caption")
+        }
+    }
+
     private static func run() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBinSelectionQA-" + UUID().uuidString)
@@ -497,6 +797,8 @@ import SwiftUI
         }.value
         try expect(initialized == .success, "Own-process accessibility initializes")
         try expect(!window.isMainWindow && window.frame.maxX < 0, "Synthetic content stays offscreen")
+        try await checkRecoveryScreens(host: host)
+        try await checkDailyNoteCreation(host: host)
         #if DABIN_BUBBLE_QA
         try await checkBubbleCreation(state: state, host: host, defaults: defaults)
         for created in Array(store.captures) {

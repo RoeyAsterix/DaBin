@@ -198,6 +198,24 @@ anchor, lineage, completion fields and focus state before treating an ordinary
 edit as permission to replace those fields. The policy computes a successor;
 only the store admits and commits it with the completed occurrence.
 
+**Resume a project:** deliberate UI action → `AppState.recordAgentAction` / `recordManualFiles` / completion hook → `WorkspaceStore.save` → observed `ProjectResumeStrip`. Inspect `projectResumeHistory[project]` before diagnosing rendering. Check `resumeItem` ownership, `resumeDestination` and optional digest separately from `resumeSource`; the latter derives its URL from recorded provider identity, never prompt text. Byte verification can fail after metadata routing succeeds. An unavailable copy must not open the current workspace file. File batches recheck every member before entering their temporary project scope.
+
+The first manual/import/completion action must render without remounting. A newly recorded inline review must wait until the project is revisited so its card does not shift. `ProjectResumeTests` compares the original mounted render, tests source and saved-copy controls independently, and intercepts URLs with `OpenURLAction`. Its own-process AX request initializes SwiftUI's accessibility bridge; a missing AX tree is distinct from a blank rendered view. Set `DABIN_PROJECT_RESUME_QA_OUTPUT` to retain the fictional renders.
+
+**Saved-copy integrity without loading a payload:** Resume admission and the approval popover use `AIWorkConversationRenderer.hasVerifiedContents`. Trace its existing safe resolver and `verifiedContents(..., retaining: 0)` scanner if a valid copy appears unavailable; inspect cancellation, expected byte count/digest and descriptor/path stability before changing UI state. A valid empty file succeeds; a same-size tail change, growth, truncation, missing file or symlink must fail. `AIWorkPresentationTests` covers these cases and a successful retry after cancellation. The approval label does not itself approve a revision, and byte-consuming preview/comparison APIs remain separate. This is a source-level allocation change, not a measured performance result.
+
+**Relative project dates:** trace `WorkspaceDateWindow` into `ProjectWorkspaceView.visibleItems`. The predicate and cache key must share one resolved date/zone context. `ProjectWorkspaceStateTests` injects dates around midnight, DST and timezone changes without changing the system clock. A stale relative view can occur even when archive membership is unchanged.
+
+**Task attachment lookup:** `CaptureStore.attachments` → lazy `CaptureAttachmentIndex`. A stale child list indicates a missing membership or parent-change invalidation; never patch it by returning an unrelated project's attachments. `CaptureAttachmentIndexTests` covers ordered live/trash families and observer/rollback behavior.
+
+From the repository root, a focused diagnostic run is:
+
+```sh
+python3 native/scripts/run_qa.py --only ProjectResumeTests --only ProjectWorkspaceStateTests --only CaptureAttachmentIndexTests --configuration Release --distribution app-store
+```
+
+This is a selected-suite run. Its fresh source hashes and completion markers do not replace the full QA campaign, hardware-specific performance checks or Apple's delivery receipt.
+
 **Back/Forward after management:** `AppState` captures current membership and
 project renames → `NavigationReconciliation.resolve` →
 `NavigationHistory.reconcile` → state restoration. Check capture/presentation

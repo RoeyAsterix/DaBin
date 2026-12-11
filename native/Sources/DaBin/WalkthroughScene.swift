@@ -119,7 +119,7 @@ struct WalkthroughScene: View {
                          detail: result ? "Reminder set for 10 AM" : "10 AM") }
         case .voice:
             switch beat {
-            case .before: pill("Voice recording", symbol: "plus.circle")
+            case .before: pill("Meeting assistant", symbol: "plus.circle")
             case .action:
                 HStack(spacing: 8) {
                     recordingIndicator
@@ -296,13 +296,13 @@ struct WalkthroughScene: View {
         case .dragOut: return phrase("The proof is ready to drag.", "Drag the card into a Mail draft.", "The draft has a copy of the proof.")
         case .captureActions: return phrase("The image is still a caption.", "Make a task from the card’s More menu.", "The task keeps its image preview.")
         case .today: return phrase("Open the task’s reminder.", "Pick Wednesday, 13 May, at 10 AM.", "DaBin will remind you at 10 AM.")
-        case .voice: return phrase("Choose Voice recording from +.", "The red ear shows that Mac audio and the microphone are recording.", "English transcript: “" + WalkthroughExample.voiceQuote + "”")
+        case .voice: return phrase("Choose Meeting assistant from +.", "The red ear shows that Mac audio and the microphone are recording.", "English transcript: “" + WalkthroughExample.voiceQuote + "”")
         case .projects: return phrase("Paper sizes is unfiled.", "Choose Print studio on the card.", "Paper sizes is filed in Print studio.")
         case .remarkable: return phrase("Choose where new notebook copies go.", "Choose a companion library or PDF export folder.", "View notes finds the saved sketchbook. Disconnecting keeps the copy.")
         case .search: return phrase("Search is available on every tab.", "Type “blue ink”.", "The proof and voice memo both match.")
         case .filter: return phrase("Two items match “blue ink”.", "Choose the Tasks filter.", "Only the proof task remains.")
         case .day: return phrase("Monday shows the paper reference.", "Choose Tuesday in the date picker.", "Tuesday shows the copied PDF and screenshot.")
-        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the \(workspaceStyle == .orbit ? "Images" : "Media") filter in Week.", "The screenshot appears on Tuesday.")
+        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the \(workspaceStyle.usesOrbitBehavior ? "Images" : "Media") filter in Week.", "The screenshot appears on Tuesday.")
         case .appearance: return phrase("Open Settings, then choose Appearance.", "The expand arrows give the workspace more room.", "Use current size as default remembers your dimensions.")
         case .finish: return phrase("Choose where DaBin appears.", "Choose either location on approach and an external corner.", "Double-click my head to tuck me away. Click me to reopen.")
         }

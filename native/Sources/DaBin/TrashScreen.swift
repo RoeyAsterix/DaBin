@@ -38,13 +38,12 @@ struct TrashScreen: View {
                                 Text(capture.title.isEmpty ? "Untitled capture" : capture.title)
                                     .font(.system(size: 14, weight: .medium)).lineLimit(3)
                                 if let deletedAt = capture.deletedAt { deletionDate(deletedAt) }
-                                HStack(spacing: 12) {
+                                BuddyActionFlow(spacing: 6) {
                                     Button("Restore") { Task { await state.restoreCapture(capture) } }
                                         .accessibilityIdentifier("trash-restore-\(capture.id.uuidString)")
-                                    Spacer(minLength: 0)
                                     Button("Delete permanently…", role: .destructive) { pendingPermanentRemoval = capture }
                                         .accessibilityIdentifier("trash-delete-\(capture.id.uuidString)")
-                                }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
+                                }.buttonStyle(DaBinActionButtonStyle(compact: true)).disabled(state.removingCaptureID != nil)
                             }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { cardSurface(project: ExplorerQuery.project(of: capture, in: state.store.captures)) }
                         }
                         ForEach(workspace.deletedScratchpads) { receipt in
@@ -53,13 +52,12 @@ struct TrashScreen: View {
                                     .font(.system(size: 14, weight: .medium)).lineLimit(2)
                                 Text(receipt.note.text).font(.system(size: 12)).lineLimit(3)
                                 deletionDate(receipt.deletedAt)
-                                HStack(spacing: 12) {
+                                BuddyActionFlow(spacing: 6) {
                                     Button("Restore") { state.restoreScratchpad(receipt) }
                                         .accessibilityIdentifier("trash-note-restore-\(receipt.id.uuidString)")
-                                    Spacer(minLength: 0)
                                     Button("Delete permanently…", role: .destructive) { pendingNoteRemoval = receipt }
                                         .accessibilityIdentifier("trash-note-delete-\(receipt.id.uuidString)")
-                                }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
+                                }.buttonStyle(DaBinActionButtonStyle(compact: true)).disabled(state.removingCaptureID != nil)
                             }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { cardSurface(project: receipt.note.projectName) }
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("trash-note-\(receipt.id.uuidString)")

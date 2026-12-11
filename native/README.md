@@ -1,6 +1,20 @@
 # DaBin for macOS
 
-**The build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](../docs/guide/index.html) · [Current Mac screenshots](../docs/app-store/distribution-0.4.108-189/Screenshots).
+The compact Meeting assistant uses a 320-point robot-and-cassette recorder with transport controls and a two-line comment area. Recording options are closed by default behind the gear and open in a separate popover without resizing the recorder. Sources, language, model setup, agenda and project context stay in that popover. Closing or saving returns to the compact surface. Comments become editable when recording starts; the existing floating recorder and timestamp behavior are retained.
+
+Meeting context (local build 282) adds a saved agenda/terminology brief, optional same-project retrieval from notes, earlier corrected transcripts and saved tasks/items, and inspectable background excerpts. Unresolved references in actions are labeled and require an explicit title clarification in task review. In Meeting assistant → Recording options, use **Use project context on this Mac** and **Review project context** before recording. During recording, the project-context drawer retrieves against the brief and current comments without running generative inference. Saved meetings expose **Context · On this Mac** beneath the recap; existing meetings stay transcript-only until enabled, and changed context requires Refresh draft. All retrieval, embeddings, transcription, translation and recap processing stay on this Mac. No external folders are scanned and no context is uploaded. Current verification and installed-build status are recorded separately in the local QA receipts.
+
+**DAVin is the default appearance.** The green workspace is an appearance choice in **Settings → Appearance**. DaBin keeps the same logo and app name in every theme. Existing saved theme choices and custom appearances remain available.
+
+**AI Tools in build 257.** Open **Settings → AI Tools** and choose a tool to see its setup. **All tools** also includes manual connections for browser-only workflows. From a project's chat list, choose **Connect or import → Browse AI tools and integrations**. Manual imports start in that project, and you can change the destination or choose **Unfiled**. Searching an export folder lets you select the displayed files and import them once. Choose a named project to start watching future changes. **View saved work** keeps your current project and tool together. Under **MCP connections**, filter servers and open a specific saved exchange by its prompt and date.
+
+**Connect AI tools to a project (build 256).** Open **Settings → AI Tools** to see installed tools and recognizable export folders. Choose **Find export folders** to check another location. Preview a folder, choose the destination project, then import selected files or watch for future exports. Watching also catches up after DaBin reopens. Disconnecting preserves the copies already in your project.
+
+The same tab lets you sync selected Codex chats, import a Claude conversation export, or save a Figma Make link. With Apple Intelligence available, DaBin can identify additional installed AI apps and recommend a setup action. Expand **MCP connections** to review the servers a supported tool has configured. **Find in project folder** checks the project settings for Codex, Cursor and VS Code. Choose a server to see matching saved exchanges or open its host app. Supported public services also offer **List available tools**.
+
+**Build 249 release preparation — 0.4.108 (249), 6 December 2026.** Final qualification and a normal App Store Connect upload are in progress; this preparation does not establish upload or approval. The public draft still has build 203 attached. Build 243 is verified Internal / Testing in Personal Testing; the latest local installation receipt is 248. [Current materials and remaining gates](../docs/qa/app-store-249/MATERIALS.md).
+
+**The historical build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](../docs/guide/index.html) · [Historical build 189 screenshots](../docs/app-store/distribution-0.4.108-189/Screenshots).
 
 **The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](../docs/qa/bubble-workspace-2026-11-14/REPORT.md).
 
@@ -112,17 +126,43 @@ Open **DaBin.app in your personal Applications folder** (`~/Applications/DaBin.a
 - Enable website preview fetching under **Settings**. It is off initially; URL cards and Open original already work. Enabling previews contacts websites for new and earlier manually saved links that need previews. Automatically captured links never fetch website previews. Read **Settings → Privacy policy & data controls** for what stays local, optional website requests, backups and removal.
 - Saving the first reminder requests macOS notification permission. A saved reminder remains visible if permission is denied; the app reports its notification state. Delivery is subject to macOS permission, Focus, and system conditions.
 
+## Resume a project
+
+The build 251 source candidate adds **Pick up where you left off** inside a selected project. It remembers approved or reviewed AI work, explicitly selected Claude/Figma imports, manually added file batches and completed tasks. Background capture and watched imports do not replace the current return action. **Recent activity** shows up to eight entries. Opening an inline AI thread records the review without inserting a new strip above the card; revisiting the project makes that review eligible.
+
+**Continue in Codex/Claude** opens the recorded conversation in its source app or website. **Open saved copy** opens the exact retained revision separately, even if that conversation now contains newer work. Missing or changed saved bytes report an error rather than substituting the live file. Reference-only exchanges provide **Saved details**. A file-batch action shows precisely that batch; **Show all project items** leaves the temporary scope. Moved, archived or deleted targets become unavailable.
+
+For a task, expand **Plan & steps**, choose **Link a follow-up task**, and **Save changes**. After completion, the project's return action opens that linked, still-open task in the same project; otherwise it opens the completed task. The picker does not automatically create or infer a follow-up.
+
+These notes describe source behavior. Final qualification, performance limits and TestFlight delivery still require the build's own receipts.
+
 ## File threads in Orbit Projects
 
 In **Projects → Board** with the Orbit appearance, use **Open thread** on a saved AI deliverable. Its producing prompt, sibling outputs, and earlier or later saved turns unfold beneath that same file. **Close thread** folds them away. File names and image or text previews remain visible; click a preview or file name to inspect it, or drag either to copy its verified saved file.
 
 The thread follows the current project and filters. Missing originals remain labeled references. Selecting a checkbox does not change the file being previewed. In a compact window, **Back** from file details restores the open thread for the current app session. **Full conversation** keeps the existing reader available. These are saved local receipts; opening a thread does not generate AI content or contact its source service.
 
-## Voice recordings and optional transcription
+In a saved AI chat, choose **Files** to browse outputs from every saved exchange. Each retained revision has its own **Download** and **Drag** controls. A **Reference only** entry keeps the producing exchange accessible, and a **Current file…** action identifies any available workspace copy separately. Open a filename to preview it, then choose **Back to files** to return to the list.
 
-Choose **+ → Voice recording** to record sound playing on your Mac and, if selected, your microphone. You can save and play back recordings without downloading speech models. Optional English transcription needs about 464 MB of model files; macOS 15 or later can add about 22 MB for anonymous speaker labels (about 486 MB for both).
+## Meetings and voice recordings
+
+Choose **+ → Meeting assistant**. The compact panel shows the robot recorder and comments. The gear opens **Recording options** in a separate popover; check audio sources and language there, then close it and choose **Start recording**. You can select Mac audio, the microphone or both, test the sound for three seconds, or add a title. On macOS 26 or later, choose English or Hebrew for meeting notes. Turn off **Meeting notes** for a plain voice memo.
+
+Add notes and links at any point during the recording. The meeting appears in Captions Day and Week on the date it started. You can save and play back recordings without downloading speech models. Optional English transcription needs about 464 MB of model files; macOS 15 or later can add about 22 MB for anonymous speaker labels (about 486 MB for both).
+
+While recording, click **−** or press **⌘M** to minimize DaBin. Drag the timer to reposition the floating recorder. It stays available while you work in other apps. Use the speech bubble to add a comment or link. The timestamp marks when you start typing, excludes paused time and stays with the draft as you switch windows. Press **Return** or the arrow to save. Click a timestamp in **Your comments** to play that moment. Meetings, voice memos and task recordings support up to 32 comments (1,200 UTF-8 bytes each and 12 KB in total).
+
+Use **Pause**, **Resume** or **Stop & save** directly on the compact bar. The expand arrows bring the full controls back. **×** hides the controls while audio continues. To return after hiding the bar, open DaBin and click the recording indicator. Stop saves a valid unfinished comment with the audio. If a comment is too long, shorten it or copy it before closing.
 
 Downloads start only when you choose **Download English speech models** or **Finish speaker model setup**. Opening DaBin or the voice controls, recording, and checking model availability do not download models. Hugging Face receives your connection’s IP address and the model filenames requested. DaBin does not send recordings, recording filenames, transcripts or speaker labels to the download host.
+
+With Apple Intelligence on macOS 26 or later, DaBin can suggest a searchable title, recap the conversation and separate decisions from action items. Leave the recording title blank to use the suggested title. DaBin keeps names you type yourself. **Recording options → Draft title, recap and action items** controls automatic drafting. The same setting applies when you paste a transcript into a meeting.
+
+Open a saved recording in **Transcript**. Click a time to play that passage. The player stays at the bottom as you scroll or switch tabs. The current passage is highlighted during playback. Use the pencil to correct the text. After saving an edit, choose **Original** for the timed speaker turns or **Edited** for your corrections. **Copy** beside the pencil copies the displayed version. **Transcription options** contains the controls to transcribe again.
+
+Choose **Recap** in a meeting to review decisions, action items, timestamped notes and links. DaBin shows a speaker or owner and the stated deadline when it can identify them. Choose a time to play the original audio. Pasted or edited text has no reliable timestamps. **Create task** saves an action in the meeting’s project and changes to **Open task**. **Plan task** lets you edit the title and set a deadline or reminder. Actions from the same sentence create separate tasks. Repeating the same action opens its existing task, even after a restart. If a recap has a summary with no detected actions, choose **Create task from recap** and write the task title yourself. The task keeps a link to the source meeting. A date mentioned in conversation never schedules a reminder automatically.
+
+Use **Recap options → Copy recap** to copy the heading, summary, decisions and actions. For existing recordings with an older recap, choose **Refresh draft** to regenerate it. Refreshing replaces the draft, including changes to the summary. After you correct a transcript, refresh the draft before creating new tasks. Review generated details against the recording, especially names and dates. Hebrew uses an optional macOS speech asset and locally installed Hebrew–English translation languages. You can paste a transcript and write a recap manually when a model is unavailable.
 
 After setup, transcription and speaker separation run on your Mac and work offline. There is no cloud transcription fallback. If required local models are missing or processing fails, DaBin reports the problem and keeps the saved recording. **Transcribe after saving** starts on by default when models are ready; turn it off to transcribe later from a saved voice caption. Labels can be wrong, especially when voices overlap. [Illustrated voice guide](../docs/guide/index.html#voice).
 

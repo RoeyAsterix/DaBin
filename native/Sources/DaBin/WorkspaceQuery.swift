@@ -29,18 +29,21 @@ enum WorkspaceQuery {
                       now: Date = Date()) -> [Capture] {
         let words = CaptureSearch.normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
         let isShelf = workspace.mode == .shelf
+        let dates = WorkspaceDateWindow(filter: workspace.dateFilter, selection: workspace.selectedDateRange, now: now)
+        let source = workspace.sourceApplication
+        let origin = workspace.originFilter
         let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let candidates = isShelf ? shelfItems(captures, workspace: workspace, project: project) : captures.filter {
             $0.showsWorkspaceCard && $0.deletedAt == nil && $0.parentTaskID == nil && !visibility.isArchived($0)
                 && (project == nil || $0.projectName == project)
                 && (!workspace.explorerUnfiledOnly || project != nil || $0.projectName == nil)
         }
-        let parents = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
+        let parents = isShelf && !words.isEmpty ? Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) }) : [:]
         return candidates.filter { capture in
             guard filter.includes(capture), !pinnedOnly || capture.isPinned,
-                  workspace.sourceApplication == nil || sourceName(capture) == workspace.sourceApplication,
-                  workspace.dateFilter.includes(capture.captureDay, now: now),
-                  workspace.originFilter.includes(capture.captureOrigin) else { return false }
+                  source == nil || sourceName(capture) == source,
+                  dates.includes(day: capture.captureDay),
+                  origin.includes(capture.captureOrigin) else { return false }
             switch workspace.mode {
             case .clipboard:
                 if workspace.snippetsOnly {

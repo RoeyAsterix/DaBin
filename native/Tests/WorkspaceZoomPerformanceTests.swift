@@ -174,6 +174,17 @@ import Foundation
         try CaptureRepository(root: root).save(captures)
         let seedSeconds = ProcessInfo.processInfo.systemUptime - seedStarted
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let workspace = store.workspace
+        workspace.dateFilter = .lastThirtyDays
+        let filterMilliseconds = try (0..<10).map { _ in
+            let started = ProcessInfo.processInfo.systemUptime
+            let visible = ExplorerQuery.items(store.captures, workspace: workspace, project: "North Studio",
+                                              filter: .all, pinnedOnly: false, query: "")
+            let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000
+            try expect(visible.count == 4_500, "The date filter keeps the same 4,500 captures in the fixture’s project")
+            return elapsed
+        }
+        workspace.dateFilter = .anytime
         let managedAssets = store.captures.filter { $0.attachmentRelativePath != nil }
         let images = store.captures.filter { $0.kind == .image }
         try expect(managedAssets.count == 2_000 && managedAssets.allSatisfy {
@@ -250,6 +261,46 @@ import Foundation
         }
         try expect(deepFrame.intersects(nativeScroll.contentView.bounds),
                    "The timing gate begins with an actual deep row visible in the native clip")
+
+        let initialScrollOrigin = nativeScroll.contentView.bounds.origin
+        var scrollMilliseconds: [Double] = []
+        var scrollIntervals: [Double] = []
+        for _ in 0..<60 {
+            let start = ProcessInfo.processInfo.systemUptime
+            let clip = nativeScroll.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 8))
+            nativeScroll.reflectScrolledClipView(clip)
+            frame.layoutSubtreeIfNeeded()
+            scrollMilliseconds.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            try await Task.sleep(for: .milliseconds(16))
+            scrollIntervals.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        let scrollP95 = percentile(scrollMilliseconds, 0.95)
+        print("SCROLL: 60 synthetic native clip movements, input/layout p95 \(scrollP95) ms")
+        try expect(nativeScroll.contentView.bounds.minY > initialScrollOrigin.y,
+                   "The synthetic scrolling fixture moves through the real project viewport")
+        try expect(scrollP95 <= 50, "Synthetic scroll input and layout p95 must be within 50 ms")
+        nativeScroll.contentView.scroll(to: initialScrollOrigin)
+        nativeScroll.reflectScrolledClipView(nativeScroll.contentView)
+        try await settle(frame)
+
+        var tabSwitchSamples: [Double] = []
+        for _ in 0..<3 {
+            for route: BoardRoute in [.inbox, .reminders, .library] {
+                let start = ProcessInfo.processInfo.systemUptime
+                state.navigate(to: route)
+                try await Task.sleep(for: .milliseconds(1))
+                frame.layoutSubtreeIfNeeded()
+                tabSwitchSamples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                try expect(state.route == route, "The timing fixture completes each tab switch")
+                try await settle(frame, milliseconds: 70)
+            }
+        }
+        // Keep the original zoom workload anchored at the same deep row after visiting the tabs.
+        guard let restoredColumn = column(in: hosting), restoredColumn.logicalRowIDs.indices.contains(middleRow)
+        else { throw NSError(domain: "WorkspaceZoomPerformanceTests", code: 5) }
+        restoredColumn.reveal(rowID: restoredColumn.logicalRowIDs[middleRow])
+        try await settle(frame, milliseconds: 200)
 
         var phase = "warm baseline"
         var nativeDisplayStages: [String: [Double]] = [:]
@@ -455,6 +506,10 @@ import Foundation
             "physicalMemoryBytes": ProcessInfo.processInfo.physicalMemory, "architecture": "arm64",
             "backingScale": window.backingScaleFactor, "initialRecords": 5_000, "automaticArrivals": arrivals,
             "validatedManagedOriginals": managedAssets.count, "validatedImageThumbnails": images.count,
+            "scrollInputToLayoutP95Milliseconds": scrollP95,
+            "scrollInputIntervalP95Milliseconds": percentile(scrollIntervals, 0.95),
+            "tabSwitchToLayoutP95Milliseconds": percentile(tabSwitchSamples, 0.95),
+            "explorerDateFilterP95Milliseconds": percentile(filterMilliseconds, 0.95),
             "burstSize": fixedData ? 0 : 100, "arrivalCadenceSeconds": fixedData ? 0 : 2, "cycles": cycles, "seedSeconds": seedSeconds,
             "baselineTimerP95Milliseconds": baselineP95, "steadyZoomTimerP95Milliseconds": p95Frame,
             "steadyZoomTimerMaxMilliseconds": activeIntervals.max() ?? 0, "timerSamples": activeIntervals.count,

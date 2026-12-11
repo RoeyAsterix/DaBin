@@ -9,6 +9,7 @@ import AppKit
     let onClose: () -> Void
     @State private var trail: [UUID] = []
     @State private var previewID: UUID?
+    @State private var showsFiles = false
     @State private var showEarlier = false
     @State private var showLater = false
     @State private var showOtherFiles = false
@@ -99,7 +100,8 @@ import AppKit
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line).allowsHitTesting(false))
-        .controlSize(.small).buttonStyle(.bordered).daBinFont(12, weight: .medium)
+        .controlSize(.small).buttonStyle(DaBinActionButtonStyle(compact: true)).daBinFont(12, weight: .medium)
+        .environment(\.unifiedTaskActionControls, true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-toolbar")
     }
 
@@ -127,7 +129,7 @@ import AppKit
                 if sync.canReadOriginalChat(work) {
                     Button { originalChat = work } label: {
                         Label("Full Codex chat", systemImage: "bubble.left.and.bubble.right")
-                    }.buttonStyle(.borderedProminent).tint(accent)
+                    }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                         .accessibilityIdentifier("ai-chat-original")
                         .buddyHelp("Read the complete thread here in DaBin")
                 }
@@ -137,12 +139,6 @@ import AppKit
                 Button { showSavedChat(.find) } label: { Label("Find in chat", systemImage: "magnifyingglass") }
                     .accessibilityLabel("Find in saved chat").accessibilityIdentifier("ai-chat-find")
                     .buddyHelp("Search the prompts and replies saved in DaBin")
-                // File cards already expose Open original beside Download.
-                // Prompt-only exchanges still need their own source shortcut.
-                if work.path == nil {
-                    AIWorkSourceAction(state: state, work: work, codexTitle: "Open in Codex")
-                        .buttonStyle(.borderless)
-                }
             }
         }
     }
@@ -155,9 +151,9 @@ import AppKit
 
     private func reader(_ selected: Capture, work: AIWorkMetadata, history: AIWorkThreadHistory, index: Int) -> some View {
         transcript(selected, history: history, index: index)
-        .disabled(fullChat != nil)
-        .allowsHitTesting(fullChat == nil)
-        .accessibilityHidden(fullChat != nil)
+        .disabled(fullChat != nil || showsFiles)
+        .allowsHitTesting(fullChat == nil && !showsFiles)
+        .accessibilityHidden(fullChat != nil || showsFiles)
         .overlay {
             AIWorkReaderLayer(isPresented: fullChat != nil) {
                 if let fullChat {
@@ -180,6 +176,16 @@ import AppKit
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(Palette.background)
+                }
+            }
+        }
+        .disabled(showsFiles)
+        .allowsHitTesting(!showsFiles)
+        .accessibilityHidden(showsFiles)
+        .overlay {
+            AIWorkReaderLayer(isPresented: showsFiles) {
+                if showsFiles {
+                    AIWorkChatFiles(state: state, history: history) { previewID = $0 }
                 }
             }
         }
@@ -211,7 +217,9 @@ import AppKit
 
     private func filePreview(_ id: UUID, history: AIWorkThreadHistory) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { previewID = nil } label: { Label("Back to conversation", systemImage: "chevron.backward") }
+            Button { previewID = nil } label: {
+                Label(showsFiles ? "Back to files" : "Back to conversation", systemImage: "chevron.backward")
+            }
                 .buttonStyle(.link).accessibilityIdentifier("ai-chat-preview-back")
             if let item = store.currentCapture(id: id) {
                 if item.aiWork?.source != "Codex" {
@@ -248,8 +256,19 @@ import AppKit
                         .lineLimit(2).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
-                if !trail.isEmpty && previewID == nil {
+                if !trail.isEmpty && previewID == nil && !showsFiles {
                     Button { back() } label: { Label("Back", systemImage: "chevron.backward") }.buttonStyle(.link)
+                }
+                if selected?.aiWork != nil && previewID == nil && originalChat == nil {
+                    Button {
+                        showsFiles.toggle()
+                    } label: {
+                        Label(showsFiles ? "Chat" : "Files",
+                              systemImage: showsFiles ? "bubble.left" : "doc.on.doc")
+                    }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
+                    .accessibilityIdentifier("ai-chat-files-toggle")
+                    .buddyHelp(showsFiles ? "Return to the conversation" : "Browse files from all saved exchanges in this chat")
                 }
                 Button(action: onClose) {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
@@ -266,10 +285,9 @@ import AppKit
                     }
                     VStack(alignment: .leading, spacing: 2) { context(item, work); Text(prettyDay(item.captureDay)) }
                 }.daBinFont(12).foregroundStyle(Palette.muted)
-                // Expanded files have their own Open original action beside
-                // Download; keep the header source action for conversation mode.
-                if work.source != "Codex" && previewID == nil {
-                    AIWorkSourceAction(state: state, work: work)
+                // Keep the source conversation accessible while reading the thread.
+                if (work.source != "Codex" || work.sourceConversationURL != nil) && previewID == nil && !showsFiles {
+                    AIWorkSourceAction(state: state, work: work, codexTitle: "Open conversation in Codex")
                         .buttonStyle(.link).daBinFont(12, weight: .medium)
                 }
             }
@@ -524,13 +542,16 @@ import AppKit
         if let previous = trail.firstIndex(of: id) { trail = Array(trail.prefix(through: previous)) }
         else if anchor.id == id { trail.removeAll() }
         else { trail.append(id) }
+        if let item = store.currentCapture(id: id) { state.recordAgentAction(item, kind: .reviewed) }
         showEarlier = false; showLater = false; showOtherFiles = false; previewID = nil; fullChat = nil
         fileOptionsExpanded = false
+        showsFiles = false
     }
 
     private func back() {
         if originalChat != nil { originalChat = nil }
         else if previewID != nil { previewID = nil }
+        else if showsFiles { showsFiles = false }
         else if fullChat != nil { fullChat = nil }
         else if !trail.isEmpty {
             trail.removeLast()
@@ -733,6 +754,9 @@ struct AIWorkMessageText: View {
                                 .hidden().accessibilityHidden(true)
                         }
                     }
+                if source.localizedCaseInsensitiveContains("google.com") {
+                    GoogleWorkspaceChatLinks(text: source)
+                }
                 if hasMore || clipsLines || expanded {
                     Button(expanded ? "Show less" : "Read more") { expanded.toggle() }
                         .buttonStyle(.link).daBinFont(12)
@@ -805,7 +829,6 @@ struct AIWorkMessageText: View {
     let visit: (UUID) -> Void
     let openInput: (Capture) -> Void
     @Binding var showsOptions: Bool
-    @Environment(\.daBinAccent) private var accent
 
     private var version: Int? { history.version(for: item) }
     private var hasFile: Bool { item.aiWork?.path != nil }
@@ -834,12 +857,16 @@ struct AIWorkMessageText: View {
             BuddyActionFlow(spacing: 6) {
                 if hasFile {
                     if retention.hasSavedCopy {
-                        AIWorkDownloadButton(state: state, capture: item)
-                            .buttonStyle(.borderedProminent).tint(accent)
+                        AIWorkDownloadButton(state: state, capture: item, showsShortTitle: true)
+                            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                        AIWorkFileDragHandle(state: state, capture: item)
                         AIWorkOriginalAction(state: state, capture: item)
                     } else {
+                        if AIWorkDownloadAvailability(capture: item).currentFile != nil {
+                            AIWorkDownloadButton(state: state, capture: item, showsShortTitle: true)
+                        }
                         AIWorkOriginalAction(state: state, capture: item)
-                            .buttonStyle(.borderedProminent).tint(accent)
+                            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     }
                     AIWorkApprovalControl(state: state, capture: item, showsButtonBorder: true)
                 }
@@ -850,12 +877,8 @@ struct AIWorkMessageText: View {
             if showsOptions {
                 AIWorkRetentionLabel(capture: item, showsExplanation: true)
                 BuddyActionFlow(spacing: 6) {
-                    if !retention.hasSavedCopy {
-                        AIWorkDownloadButton(state: state, capture: item)
-                    }
                     CaptureProjectPickerButton(state: state, capture: item, inlineReceipt: true)
                     AIWorkCompareButton(state: state, capture: item, history: history)
-                    AIWorkInputsButton(state: state, item: item, openInput: openInput)
                     CodexCurrentFileAction(state: state, capture: item)
                     if !item.isTask {
                         Button(hasFile ? "Details" : "Open prompt", action: openDetails)
@@ -889,10 +912,10 @@ struct AIWorkMessageText: View {
     var body: some View {
         if item.isTask {
             Button(action: openDetails) { Label("Open task", systemImage: "checklist") }
-                .buttonStyle(.bordered).controlSize(.small)
+                .buttonStyle(DaBinActionButtonStyle(compact: true))
         } else {
             Button { state.convertToTask(item) } label: { Label("Turn into task", systemImage: "checklist") }
-                .buttonStyle(.bordered).controlSize(.small)
+                .buttonStyle(DaBinActionButtonStyle(compact: true))
                 .accessibilityIdentifier("ai-chat-task-" + item.id.uuidString)
         }
     }
@@ -925,8 +948,8 @@ struct AIWorkMessageText: View {
             }
             if item.aiWork?.source == "Codex" {
                 if item.aiWork?.path != nil && !isSelected {
-                    AIWorkDownloadButton(state: state, capture: item)
-                        .buttonStyle(.link).daBinFont(12)
+                    AIWorkCardDownload(state: state, capture: item)
+                        .daBinFont(12)
                 }
             } else {
                 otherProviderActions
@@ -936,8 +959,8 @@ struct AIWorkMessageText: View {
 
     private var otherProviderActions: some View {
         VStack(alignment: .leading, spacing: 7) {
-            BuddyActionFlow(spacing: 9) {
-                AIWorkCardDownload(state: state, capture: item)
+            AIWorkCardDownload(state: state, capture: item)
+            BuddyActionFlow(spacing: 6) {
                 AIWorkConversationTaskAction(state: state, item: item, openDetails: openDetails)
                 CaptureProjectPickerButton(state: state, capture: item, inlineReceipt: true)
                 if !item.isTask {
@@ -950,7 +973,6 @@ struct AIWorkMessageText: View {
             BuddyActionFlow(spacing: 12) {
                 AIWorkApprovalControl(state: state, capture: item)
                 AIWorkCompareButton(state: state, capture: item, history: history)
-                AIWorkInputsButton(state: state, item: item, openInput: openInput)
                 AIWorkHandoffButton(state: state, item: item, version: version)
             }.daBinFont(12)
         }.buttonStyle(.link)

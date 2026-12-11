@@ -1,5 +1,7 @@
 # DaBin — Codex application design handoff
 
+**Historical design handoff.** Current behavior and controls are documented in the [Mac guide](docs/guide/index.html) and [native guide](native/README.md). Preserve this brief as history; do not use its old feature or layout restrictions to replace the current implementation.
+
 > **Superseded historical reference.** Follow [OPEN_DESIGN_HANDOFF.md](./OPEN_DESIGN_HANDOFF.md): DaBin is hidden at rest, reveals a purple robot at any screen corner, and captures drops/pastes directly into that robot with a digest animation. There is no separate capture area or composer. The code, screenshots, dimensions, and verification below describe an earlier rejected design; they do not implement or verify the new corner behavior.
 
 ## Assignment

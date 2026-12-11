@@ -1,0 +1,121 @@
+{
+  "guideBuild": 282,
+  "contentDate": "2026-12-11",
+  "scope": "Fictional native fixtures only. Current card and recorder images are from the qualified build 282 sources. Other retained feature illustrations are explicitly identified. No personal archive or KARI material.",
+  "assets": [
+    {
+      "file": "file-card-actions.png",
+      "build": 282,
+      "kind": "Native fictional file-card fixture; three cards at 320 points each.",
+      "sha256": "de0db24746b5ac95184820a1fbaba17e9610b0f39ada6d287044ed388a4c78fe"
+    },
+    {
+      "file": "project-board.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "5ee572aaed15ba97548fde7bf6d7cc0f38afddeae99b09c943c219b92a087517"
+    },
+    {
+      "file": "project-thread.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "f3ff3c5ca7bdb4072eb4e82fe484c250f5b600722a2004d80f1c74af4208a6aa"
+    },
+    {
+      "file": "handoff.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "787d4b8debe9c3b99df818251e5f7ac09bf7ae679bd08ef71e5a396f95233084"
+    },
+    {
+      "file": "task-detail.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "28985a73b053fd743a2a6e2a0e233caf0093f12bea218b0e47ef19ab343604a1"
+    },
+    {
+      "file": "task-board.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "0aef8598628103c1524d76b803fd08bb458119ac6f579375c689badcecf54f6f"
+    },
+    {
+      "file": "search.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "5fe28bd1c1a5c994435f0cc4391cfcce670033babb639466764e6615ebaa3306"
+    },
+    {
+      "file": "settings-storage.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "33d24a475d4ab56200330ae5692c1eeeb681124fd0d83a9867eb4ec8300f0ab6"
+    },
+    {
+      "file": "settings-capture.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "49a5febca8b44d2b9750a0782d783a181c05caa470c8317d3234aeec4b337498"
+    },
+    {
+      "file": "settings-buddy.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "ef9371e7ddc997e26ffafc9de73bb52f042bc29eb6c256b2b5cbb9e49b88e004"
+    },
+    {
+      "file": "settings-controls.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "1f03cb05a1d8067d359131e98249d26a3dc546fcdf023bbf4c83077003bc3779"
+    },
+    {
+      "file": "ai-tools.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "c9c0060121ee66d964a40ea49475952e4d339068c9a70e9e8f28117dae8a76db"
+    },
+    {
+      "file": "caption-card.png",
+      "build": 269,
+      "kind": "Retained fictional feature illustration from the previous help center; not a fresh build 282 capture.",
+      "sha256": "b7be62affe01e0c752e257c42d4a09536b4bd08942d41b9b0968d651de7b9d36"
+    },
+    {
+      "file": "meeting-ready.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "381f2807e3bc50c9abb8c6b4d6c8385641cd1485230d283e81e8a1484cb5cb02"
+    },
+    {
+      "file": "meeting-recording.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "3454f5d67e4f56a156063cbbe597d4a05e185f886552b9783f8cc6a41ac041b0"
+    },
+    {
+      "file": "meeting-options.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "9512d2f8d3a6cca22657ebf02c649b243ebce9bbb59ce4d20fd4959295c7ab11"
+    },
+    {
+      "file": "meeting-context-preview.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "8330b2a01f1dc212744548fbf72ab5b443d15419918e27e825fd123fa1e4fae1"
+    },
+    {
+      "file": "meeting-transcript.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "81f0cffce407796ff825d723c00cdcad9dba2fb4cb449b4eb75453cb2da3d879"
+    },
+    {
+      "file": "meeting-recap.png",
+      "build": 282,
+      "kind": "Fictional native fixture rendered by the passing build-282 VoiceUIInteractionTests on 11 December 2026.",
+      "sha256": "badb56bcdedfd0479db41067788dac6d97286c04d17c5aad96f082b9fcea0925"
+    }
+  ]
+}

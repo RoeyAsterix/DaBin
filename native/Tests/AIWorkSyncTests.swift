@@ -16,11 +16,136 @@ struct AIWorkSyncTests {
         if !value { throw NSError(domain: "AIWorkSyncTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
 
+    private static func checkExportFolderLinks(in root: URL) async throws {
+        let fm = FileManager.default
+        let first = root.appendingPathComponent("Exports")
+        let next = root.appendingPathComponent("Exports-other")
+        for folder in [first, next] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let saved = first.appendingPathComponent("chosen.txt")
+        let skipped = first.appendingPathComponent("private.txt")
+        let outside = next.appendingPathComponent("other.txt")
+        for url in [saved, skipped, outside] { try Data(url.lastPathComponent.utf8).write(to: url) }
+        let alias = first.appendingPathComponent("other")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: next)
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"), repairArchiveOnOpen: false)
+        let domain = "ai-export-links-fixture-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let sync = AIWorkSyncController(store: store, defaults: defaults)
+        let folders = sync.exportFolders
+        try expect(!folders.isConnected(.chatgpt) && !folders.isConnected(.cursor), "Export folder links start empty")
+        try folders.connect(first, to: .chatgpt)
+        try folders.connect(next, to: .cursor)
+        try expect(store.captures.isEmpty && sync.connection == nil,
+                   "Linking folders does not import any files or connect Codex")
+        let reopened = AIWorkSyncController(store: store, defaults: defaults)
+        try expect(reopened.exportFolders.name(for: .chatgpt) == "Exports" && reopened.exportFolders.isConnected(.cursor),
+                   "Each tool restores its own folder link after relaunch")
+        let result = try await reopened.importExportFiles([saved, outside, alias.appendingPathComponent("other.txt")],
+                                                         from: .chatgpt, project: "Client")
+        try expect(result.saved == 1 && result.failures.count == 2 && store.captures.count == 1,
+                   "Only the selected item in the linked folder imports, including with sibling names and aliases")
+        guard let capture = store.captures.first, let retained = store.managedURL(for: capture) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let bytes = try Data(contentsOf: retained)
+        try expect(bytes == Data("chosen.txt".utf8) && capture.projectName == "Client" && capture.aiWork == nil,
+                   "Selected exports retain their exact bytes and destination as ordinary files")
+        let again = try await reopened.importExportFiles([saved], from: .chatgpt, project: "Client")
+        let previewDuplicate = try await reopened.exportWatch.importOnce(["chosen.txt"], from: .chatgpt, project: "Client")
+        try expect(again.saved == 0 && again.alreadySaved == 1 && previewDuplicate == 0 && store.captures.count == 1,
+                   "Native selection and folder preview share one durable receipt inside the same project")
+        try reopened.exportFolders.connect(next, to: .chatgpt)
+        let old = try await reopened.importExportFiles([saved], from: .chatgpt, project: nil)
+        try expect(old.saved == 0 && old.failures.count == 1, "A changed folder no longer authorizes the former folder")
+        try reopened.exportFolders.disconnect(.chatgpt)
+        let restored = AIToolExportFolders(defaults: defaults)
+        try expect(!restored.isConnected(.chatgpt) && restored.isConnected(.cursor), "Disconnect revokes only this tool")
+        do {
+            _ = try await reopened.importExportFiles([outside], from: .chatgpt, project: nil)
+            throw CocoaError(.fileWriteUnknown)
+        } catch CaptureStoreError.invalidOriginal { }
+        try expect(store.captures.count == 1 && !reopened.isImportingSelectedWork,
+                   "Disconnect preserves prior captures and a refused import releases the capture hold")
+
+        try reopened.exportFolders.connect(first, to: .windsurf)
+        var heldDuringSave = false
+        reopened.onSelectedImport = { _ in
+            heldDuringSave = reopened.isImportingSelectedWork
+            try? reopened.exportFolders.disconnect(.windsurf)
+        }
+        let partial = try await reopened.importExportFiles([saved, skipped], from: .windsurf, project: "Client")
+        try expect(heldDuringSave && partial.saved == 1 && partial.interruption != nil && store.captures.count == 2,
+                   "Disconnect during a batch reports the completed copy and stops before the remaining selection")
+        try expect(!reopened.isImportingSelectedWork, "Interrupted batches release the import hold")
+        guard let extra = AIToolProvider.discoveredApp(bundleIdentifier: "org.fixture.writer", name: "Writer"),
+              let other = AIToolProvider.discoveredApp(bundleIdentifier: "org.other.writer", name: "Writer"),
+              let renamed = AIToolProvider.discoveredApp(bundleIdentifier: "org.fixture.writer", name: "Writer Studio") else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try reopened.exportFolders.connect(first, to: extra)
+        try reopened.exportFolders.connect(next, to: other)
+        let remembered = AIToolExportFolders(defaults: defaults)
+        try expect(Set(remembered.connectedProviders) == [.cursor, extra, other] &&
+                   remembered.connectedProviders.filter { $0.title == "Writer" }.count == 2,
+                   "Model-discovered folder links restore without rediscovery, including apps with identical names")
+        try expect(remembered.isConnected(renamed) && remembered.name(for: renamed) == "Exports",
+                   "An app rename preserves its existing user-selected folder by bundle ID")
+        try remembered.disconnect(renamed)
+        let remaining = AIToolExportFolders(defaults: defaults)
+        try expect(!remaining.isConnected(extra) && remaining.name(for: other) == "Exports-other" &&
+                   remaining.connectedProviders.contains(.cursor),
+                   "A renamed app's disconnect preserves both the unrelated same-name app and known tools")
+        let moved = root.appendingPathComponent("Previous folder")
+        try fm.moveItem(at: next, to: moved)
+        try fm.createDirectory(at: next, withIntermediateDirectories: false)
+        try Data("replacement".utf8).write(to: outside)
+        do {
+            let chosen = try await reopened.exportFolders.withFolder(for: .cursor) {
+                try Data(contentsOf: $0.appendingPathComponent("other.txt"))
+            }
+            try expect(chosen == Data("other.txt".utf8), "A restored link must never follow a replacement at the old path")
+        } catch CaptureStoreError.invalidOriginal {
+            // A stale bookmark may instead require the user to reconnect.
+        }
+    }
+
+    private static func checkSetupDestination(in root: URL) throws {
+        let suite = "DaBin.WorkflowRouting." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("Design", forKey: "DaBin.aiWork.project.v1")
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let sync = AIWorkSyncController(store: store, defaults: defaults)
+        let projects = ["Design", "Editorial"]
+        let setup = AIToolSetupSession()
+        try expect(sync.manualImportProject == "Design", "Migrate the manual destination from an older installation")
+        try expect(setup.destination(context: "Editorial", available: projects, global: sync.manualImportProject) == "Editorial", "Open in the active project")
+        try expect(setup.destination(context: nil, unfiledOnly: true, available: projects, global: "Design") == nil, "Explicit Unfiled does not inherit a global destination")
+        let hit = AIExportFolderSuggestion(provider: .chatgpt, folder: root.appendingPathComponent("ChatGPT Exports"))
+        setup.selectedProvider = .codex
+        setup.showFoundFolders([hit])
+        try expect(setup.selectedProvider == .chatgpt && setup.foundFolders == [hit], "Find folders opens the matching tool for review")
+        setup.showFoundFolders([])
+        try expect(setup.selectedProvider == .chatgpt && setup.foundFolders.isEmpty, "Empty search clears old suggestions without moving the user")
+        setup.choose(nil, in: "Editorial")
+        try expect(setup.destination(context: "Editorial", available: projects, global: "Design") == nil, "Explicit Unfiled stays selected")
+        try expect(setup.destination(context: "Design", available: projects, global: nil) == "Design", "An override never leaks into another active project")
+        sync.manualImportProject = nil
+        let reopened = AIWorkSyncController(store: store, defaults: defaults)
+        try expect(reopened.manualImportProject == nil && reopened.selectedProject == "Design", "Manual Unfiled survives relaunch without redirecting automatic Codex")
+        reopened.manualImportProject = "Editorial"
+        reopened.remapDestination(from: "Editorial", to: "Brand")
+        try expect(reopened.manualImportProject == "Brand" && reopened.selectedProject == "Design", "Renaming preserves independent destinations")
+    }
+
     static func main() async throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("DaBin-AI-sync-\(UUID().uuidString)")
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: base) }
+        try checkSetupDestination(in: base.appendingPathComponent("Routing"))
+        try await checkExportFolderLinks(in: base.appendingPathComponent("Export links"))
         let workspace = base.appendingPathComponent("Project O'Brien")
         let exports = base.appendingPathComponent("Activity")
         for folder in [workspace, exports] { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
@@ -62,6 +187,10 @@ struct AIWorkSyncTests {
         try expect(sync.error == nil && store.captures.map(\.aiWork?.turnID) == ["first"],
                    "Only the chosen workspace and selected period should import. \(sync.error ?? "")")
         try expect(store.captures.first?.projectName == "Acme", "Use the configured destination.")
+        try expect(sync.providersPreviouslyUsed(in: "Acme") == [.codex] &&
+                   sync.providersPreviouslyUsed(in: "Other project").isEmpty &&
+                   sync.providersPreviouslyUsed(in: nil).isEmpty,
+                   "Only verified AI work in the selected project can influence tool suggestions.")
 
         let firstID = store.captures.first?.id
         try write("first", path, "2026-11-11T00:00:00Z", reply: "The saved proposal is ready.")

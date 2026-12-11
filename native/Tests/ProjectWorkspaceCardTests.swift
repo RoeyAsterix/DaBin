@@ -42,12 +42,15 @@ import SwiftUI
     let item: ProjectWorkspaceItem
     let compact: Bool
     let actions: ProjectCardActions
+    var previewFocused = false
+    var threadControls = false
     @State private var selected = false
     @FocusState private var focus: String?
 
     var body: some View {
         ProjectWorkspaceCard(state: state, item: item, selected: selected, compact: compact,
-            color: ProjectColorChoice.color(for: "7568D8"), focus: $focus,
+            color: ProjectColorChoice.color(for: "7568D8"), focus: $focus, previewFocused: previewFocused,
+            onToggleInlineThread: threadControls && item.capture?.aiWork != nil ? {} : nil,
             open: { actions.opened += 1 },
             select: { selected.toggle(); actions.selected += 1 },
             details: { actions.detailed += 1 }, makeTask: {}, drag: { [] })
@@ -61,6 +64,8 @@ import SwiftUI
     let actions: ProjectCardActions
     @ObservedObject var availability: ProjectCardAvailability
     var cardWidth: CGFloat = 320
+    var previewFocused = false
+    var threadControls = false
 
     var body: some View {
         let columns = compact ? 1 : min(3, items.count)
@@ -71,7 +76,8 @@ import SwiftUI
                     ForEach(0..<columns, id: \.self) { column in
                         let index = row * columns + column
                         if index < items.count {
-                            ProjectCardFixture(state: state, item: items[index], compact: compact, actions: actions)
+                            ProjectCardFixture(state: state, item: items[index], compact: compact, actions: actions,
+                                               previewFocused: previewFocused, threadControls: threadControls)
                                 .frame(width: cardWidth)
                         }
                     }
@@ -297,6 +303,7 @@ import SwiftUI
                                     dark: Bool, actions: ProjectCardActions, width: CGFloat? = nil, factor: CGFloat = 1,
                                     availability: ProjectCardAvailability? = nil,
                                     workspaceStyle: WorkspaceStyle? = nil,
+                                    previewFocused: Bool = false, textSize: DaBinTextSize = .standard, threadControls: Bool = false,
                                     operation: (NSView) async throws -> Void) async throws {
         let columns = compact ? 1 : min(3, items.count)
         let rows = (items.count + columns - 1) / columns
@@ -304,16 +311,18 @@ import SwiftUI
         // Media now leads each natural-height card. The old 190/340pt fixture
         // rows clipped its footer; only the offscreen backing window grows.
         // Actual content height and containment remain checked independently.
-        let rowHeight = factor > 1 ? 500 : (compact ? 360 : 480)
+        let rowHeight = factor > 1 ? 640 : (compact ? 360 : 480)
         let size = CGSize(width: CGFloat(columns) * cardWidth + CGFloat(columns - 1) * 12 + 24,
                           height: CGFloat(rows * rowHeight + (rows - 1) * 12 + 24))
         let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions,
-                                         availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth)
+                                         availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth,
+                                         previewFocused: previewFocused, threadControls: threadControls)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .daBinBubbleMenuHost()
             .environment(\.daBinWorkspaceStyle, workspaceStyle ?? EnvironmentValues().daBinWorkspaceStyle)
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
-            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor, textSize: textSize))
+            .daBinTextSize(textSize)
             .preferredColorScheme(dark ? .dark : .light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
         let hosting = NSHostingView(rootView: root)
@@ -339,6 +348,57 @@ import SwiftUI
     }
 
     private static let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
+
+    private static func checkLobbyReadability(state: AppState, output: URL) async throws {
+        let capture = try state.store.createTask(text: "Review the final artwork and confirm the print deadline",
+            planning: TaskPlanning(priority: .high),
+            projectName: "Fictional international print campaign and production review")
+        let item = ProjectWorkspaceItem.capture(capture)
+        let originalPlan = capture.taskPlanning
+        let actions = ProjectCardActions()
+        for style in WorkspaceStyle.allCases {
+            for width: CGFloat in [260, 700] {
+                for dark in [false, true] {
+                    try await withFixture(state: state, items: [item], compact: false, dark: dark,
+                        actions: actions, width: width, factor: 2, workspaceStyle: style,
+                        previewFocused: true, textSize: .extraLarge) { view in
+                        let card = try await find("project-card-" + item.id, in: view)
+                        let footer = try await find("project-card-footer-" + item.id, in: view)
+                        let project = try await find("project-task-project-" + item.id, in: view)
+                        let receipt = try await find("project-receipt-" + item.id, in: view)
+                        let select = try await find("project-select-" + item.id, in: view)
+                        let more = try await find("project-more-" + item.id, in: view)
+                        let controls = try await find("project-card-controls-" + item.id, in: view)
+                        let title = try await heading(capture, in: view)
+                        let bounds = card.frame.insetBy(dx: -1, dy: -1)
+                        try expect([footer, project, receipt, select, more, controls, title].allSatisfy { bounds.contains($0.frame) },
+                            "Enlarged lobby text and independent controls fit the card in every theme")
+                        try expect(footer.frame.insetBy(dx: -1, dy: -1).contains(project.frame)
+                            && footer.frame.insetBy(dx: -1, dy: -1).contains(receipt.frame)
+                            && !project.frame.intersects(receipt.frame),
+                            "Full saved date and project share a bounded footer without colliding at 140% text")
+                        let sameLine = project.frame.minY < receipt.frame.maxY && receipt.frame.minY < project.frame.maxY
+                        try expect(sameLine ? project.frame.maxX <= receipt.frame.minX + 1 : receipt.frame.maxY <= project.frame.minY + 1,
+                            "The saved date follows its project, wrapping beneath it only when needed")
+                        try expect((receipt.label + receipt.valueText).contains(captureReceiptText(capture))
+                            && (project.label + project.valueText).contains(capture.projectName!),
+                            "Wrapped lobby metadata retains its complete saved date and project")
+                        try expect(select.frame.minX - card.frame.minX <= 24
+                            && card.frame.maxY - select.frame.maxY <= 24
+                            && !select.frame.intersects(title.frame) && !more.frame.intersects(title.frame)
+                            && footer.frame.maxY <= controls.frame.minY + 1,
+                            "Selection remains upper-left while commands stay separate from title and receipt")
+                        try saveFixture(view,
+                            name: "project-lobby-readable-\(style.rawValue)-\(Int(width))-text140-zoom200-\(dark ? "dark" : "light")",
+                            output: output)
+                    }
+                }
+            }
+        }
+        try expect(capture.taskPlanning == originalPlan && !capture.isCompleted
+            && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+            "Changing card scale and theme does not invoke actions or mutate the task")
+    }
 
     private static func openTarget(_ item: ProjectWorkspaceItem, in view: NSView) async throws -> ProjectCardAX {
         let body = "project-details-" + item.id
@@ -494,6 +554,117 @@ import SwiftUI
         }
     }
 
+    /// Regress the actual lobby controls, including retained/current files,
+    /// approved task states and long filenames. Inspect real AX target geometry
+    /// rather than comparing the view against its own spacing constants.
+    private static func checkCompactFileActions(state: AppState, png: Data, output: URL) async throws {
+        let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Projects/Card review",
+            threadID: UUID().uuidString.lowercased(), threadTitle: "Fictional card review", parentThreadID: nil,
+            turnID: "layout", occurredAt: Date(), prompt: "Prepare the local product review files.", outputs: [
+                .init(id: "image", path: "exports/Product artwork.png", operation: "created", content: png),
+                .init(id: "reference", path: "exports/International production schedule and supplier feedback.docx", operation: "referenced", content: nil),
+                .init(id: "task", path: "exports/Approved cover artwork.png", operation: "created", content: png)
+            ])
+        let files = try await state.store.importAIWork(receipt, projectName: "Fictional studio")
+        guard let picture = files.first(where: { $0.aiWork?.outputID == "image" }),
+              let reference = files.first(where: { $0.aiWork?.outputID == "reference" }),
+              let task = files.first(where: { $0.aiWork?.outputID == "task" }) else { throw failure("Missing card-layout fixtures") }
+        try state.store.convertToTask(task)
+        try state.store.setAIApproval(AIWorkApproval(at: Date(), reason: "Reviewed locally"), for: task, replacing: nil)
+        let items = [picture, reference, task].map(ProjectWorkspaceItem.capture)
+        let before = files.map { ($0.id, $0.isTask, $0.isCompleted, AIWorkFileRetention(capture: $0).expectedVerification) }
+        var report: [[String: Any]] = []
+        for style in WorkspaceStyle.allCases {
+            for dark in [false, true] {
+                for (width, factor, textSize): (CGFloat, CGFloat, DaBinTextSize) in [
+                    (260, 1, .standard), (320, 1, .standard), (520, 1, .standard), (260, 2, .extraLarge)
+                ] {
+                    let actions = ProjectCardActions()
+                    try await withFixture(state: state, items: items, compact: false, dark: dark,
+                        actions: actions, width: width, factor: factor, workspaceStyle: style,
+                        previewFocused: true, textSize: textSize, threadControls: true) { view in
+                        var cardFrames: [NSRect] = []
+                        for capture in [picture, reference, task] {
+                            let item = ProjectWorkspaceItem.capture(capture), id = capture.id.uuidString
+                            let card = try await find("project-card-" + item.id, in: view)
+                            let controls = try await find("project-card-controls-" + item.id, in: view)
+                            let title = try await find((CaptureCardPreviewPolicy.cardTitle(capture) != nil ? "capture-open-title-" : "orbit-file-name-") + id, in: view)
+                            let footer = try await find("project-card-footer-" + item.id, in: view)
+                            let preview = try await find("project-preview-" + item.id, in: view)
+                            var ids = ["ai-download-file-" + id, "ai-card-chat-" + id,
+                                       "ai-original-file-" + id, "orbit-file-thread-toggle-" + id,
+                                       (capture.isTask ? "project-ai-open-task-" : "project-ai-make-task-") + id]
+                            if capture.id != reference.id { ids.append("ai-drag-file-" + id) }
+                            if capture.isTask {
+                                ids.append("project-task-toggle-" + item.id)
+                                ids.append("ai-approved-version-" + id)
+                            }
+                            var targets: [ProjectCardAX] = []
+                            for id in ids { targets.append(try await find(id, in: view)) }
+                            let bounds = card.frame.insetBy(dx: -1, dy: -1)
+                            try expect([controls,title,footer,preview].allSatisfy { bounds.contains($0.frame) },
+                                "Every card region fits at \(style.rawValue) \(width), \(textSize.rawValue)% text")
+                            try expect(targets.allSatisfy { $0.frame.width >= 30 && $0.frame.height >= 30
+                                && controls.frame.insetBy(dx: -1,dy: -1).contains($0.frame) },
+                                "Compact file commands retain independent native mouse and keyboard targets")
+                            for (index,target) in targets.enumerated() {
+                                for other in targets.dropFirst(index + 1) {
+                                    try expect(!target.frame.insetBy(dx: 0.5,dy: 0.5).intersects(other.frame),
+                                        "Card action targets never collide, including when the row wraps")
+                                    if abs(target.frame.midY - other.frame.midY) < 12 {
+                                        try expect(abs(target.frame.midY - other.frame.midY) < 1,
+                                            "Mixed file, drag, task and thread controls share the row center")
+                                    }
+                                }
+                            }
+                            let select = try await find("project-select-" + item.id, in: view)
+                            if textSize == .extraLarge {
+                                try expect(title.frame.width >= card.frame.width - 32 && title.frame.maxY <= select.frame.minY - 2,
+                                    "Enlarged narrow filenames receive a full-width line below the header controls")
+                            }
+                            let project = try await find("project-task-project-" + item.id, in: view)
+                            let date = try await find("project-receipt-" + item.id, in: view)
+                            if textSize == .extraLarge {
+                                try expect(date.frame.maxY <= project.frame.minY && date.frame.width >= footer.frame.width - 1,
+                                    "Large dates use their own readable footer line instead of a narrow column")
+                            }
+                            let physical = view.convert(view.window!.convertFromScreen(card.frame), from: nil)
+                            try expect(view.bounds.insetBy(dx: -1,dy: -1).contains(physical),
+                                "Visual fixture includes the complete card, including enlarged text and footer")
+                            try expect(controls.frame.maxY <= title.frame.minY + 1
+                                && preview.frame.maxY <= controls.frame.minY + 1
+                                && footer.frame.maxY <= preview.frame.minY + 1,
+                                "Filename, actions, saved content and receipt stay in a clear reading order")
+                            try expect(controls.frame.height <= (capture.isTask ? 70 : 34),
+                                "Common file actions occupy one compact row, wrapping only at narrow widths")
+                            try expect(targets.allSatisfy { !$0.label.isEmpty },
+                                "Icon commands keep descriptive accessibility names")
+                            cardFrames.append(card.frame)
+                            report.append(["style":style.rawValue,"dark":dark,"width":width,
+                                "zoom":factor,"textPercent":textSize.rawValue,"task":capture.isTask,
+                                "actionAreaHeight":controls.frame.height,"targets":targets.map { ["label":$0.label,
+                                    "frame":NSStringFromRect($0.frame)] }])
+                        }
+                        guard let window = view.window, let union = cardFrames.reduce(nil as NSRect?, { $0?.union($1) ?? $1 }) else {
+                            throw failure("Missing card frame for visual review")
+                        }
+                        let crop = view.convert(window.convertFromScreen(union), from: nil).insetBy(dx: -12,dy: -12).intersection(view.bounds)
+                        let bitmap = try bitmap(view, rect: crop)
+                        let name = "file-actions-\(style.rawValue)-\(Int(width))-text\(textSize.rawValue)-\(dark ? "dark" : "light")@2x.png"
+                        try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name))
+                        try expect(actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+                            "Passive card review never invokes file or task operations")
+                    }
+                }
+            }
+        }
+        try expect(zip(before,files).allSatisfy { before,after in
+            before.0 == after.id && before.1 == after.isTask && before.2 == after.isCompleted && before.3 == AIWorkFileRetention(capture: after).expectedVerification
+        }, "All card renders preserve source identity, task state and original verification")
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted,.sortedKeys])
+            .write(to: output.appendingPathComponent("file-action-geometry.json"))
+    }
+
     private static func checkAIFileCards(state: AppState, png: Data) async throws {
         let prompt = "Turn the approved sketch into a cover for the trail guide."
         let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Projects/Trail",
@@ -554,25 +725,21 @@ import SwiftUI
                            "The saved image leads with an accessible visual preview and both files retain accessible names")
                 if style == .orbit {
                     let referenceCard = try await find("project-card-" + ProjectWorkspaceItem.capture(slides).id, in: view)
-                    try expect(fallback.label == "Producing prompt, " + prompt
+                    let promptText = try await find(promptID + "-text", in: view)
+                    try expect((promptText.label == prompt || promptText.valueText == prompt)
                                && referenceCard.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame)
-                               && !referenceSurface.frame.intersects(fallback.frame),
-                               "Orbit keeps the exact producing prompt in its own connected node, separate from the reference preview")
-                    try expect(fallback.valueText == "Collapsed" && fallback.role == "AXButton" && fallback.press(),
-                               "The Orbit producing prompt exposes an independently actionable collapsed node")
-                    try await settle(view)
-                    let expanded = try await find(promptID, in: view)
-                    try expect(expanded.valueText == "Expanded" && expanded.label == "Producing prompt, " + prompt
+                               && !referenceSurface.frame.intersects(fallback.frame)
+                               && fallback.frame.minY >= referenceSurface.frame.maxY - 1,
+                               "Orbit shows the exact producing prompt above its reference preview in a separate connected node")
+                    try expect(!nodes(view).contains { $0.identifier == promptID + "-expand" }
                                && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
-                               "Expanding the exact prompt does not open the file, select the card or enter its inspector")
-                    try expect(expanded.press(), "The Orbit producing prompt collapses again")
-                    try await settle(view)
-                    let collapsed = try await find(promptID, in: view)
-                    try expect(collapsed.valueText == "Collapsed",
-                               "The Orbit producing prompt returns to its collapsed state")
+                               "A fully visible short prompt needs no redundant expansion control and leaves file actions untouched")
                     let imagePrompt = try await find("orbit-receipt-prompt-" + image.id.uuidString, in: view)
-                    try expect(imagePrompt.label == "Producing prompt, " + prompt && !imageSurface.frame.intersects(imagePrompt.frame),
-                               "Orbit connects the same exact prompt to the retained visual file without covering its preview")
+                    let imagePromptText = try await find("orbit-receipt-prompt-" + image.id.uuidString + "-text", in: view)
+                    try expect((imagePromptText.label == prompt || imagePromptText.valueText == prompt)
+                               && !imageSurface.frame.intersects(imagePrompt.frame)
+                               && imagePrompt.frame.minY >= imageSurface.frame.maxY - 1,
+                               "Orbit connects the same exact prompt above the retained visual file without covering its preview")
                 } else {
                     try expect(fallback.label.contains(prompt)
                                && referenceSurface.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame),
@@ -681,6 +848,12 @@ import SwiftUI
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("build/qa/project-workspace-card/\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        if ProcessInfo.processInfo.environment["DABIN_PROJECT_CARD_READABILITY_ONLY"] == "1" {
+            try await checkLobbyReadability(state: state, output: output)
+            return
+        }
+        try await checkCompactFileActions(state: state, png: png, output: output)
+        try await checkLobbyReadability(state: state, output: output)
         try await checkAIFileCards(state: state, png: png)
 
         try await withFixture(state: state, items: [imageItem], compact: false, dark: false, actions: actions) { view in

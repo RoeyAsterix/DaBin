@@ -72,6 +72,7 @@ enum ProjectManagementError: LocalizedError {
                                                       captures: captures, workspace: original, now: now)
             var workspace = deleted.workspace
             let key = WorkspaceSnapshot.projectKey(name)
+            workspace.projectResumeHistory?.removeValue(forKey: name)
             workspace.recordProjectDeletion(name, at: now)
             workspace.scratchpads.removeValue(forKey: key)
             workspace.projectShortcuts?.removeValue(forKey: name)
@@ -202,6 +203,9 @@ enum ProjectManagementError: LocalizedError {
             ensureMarker(name); archived.remove(name)
         case .rename:
             guard name != destination else { return try value.validated() }
+            if let entries = value.projectResumeHistory?.removeValue(forKey: name), let destination {
+                value.projectResumeHistory?[destination] = entries
+            }
             let sourceNote = value.scratchpads[sourceKey] ?? WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
             value.scratchpads.removeValue(forKey: sourceKey)
             value.scratchpads[destinationKey] = WorkspaceScratchpad(text: sourceNote.text, projectName: destination,
@@ -237,6 +241,7 @@ enum ProjectManagementError: LocalizedError {
                 value.scratchpads[destinationKey] = WorkspaceScratchpad(text: merged, projectName: destination,
                     updatedAt: now, richTextRTFD: rich)
             }
+            value.projectResumeHistory?.removeValue(forKey: name)
             let keepSource = action != .remove
             if keepSource {
                 value.scratchpads[sourceKey] = WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)

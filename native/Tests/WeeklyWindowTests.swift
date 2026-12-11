@@ -208,6 +208,89 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
                "Date selection and Weekly resize leave persisted normal dimensions intact")
     }
 
+    @MainActor private static func checkSearchSizing(root: URL, screen: NSScreen) throws {
+        let store = try CaptureStore(root: root.appendingPathComponent("SearchSizing"))
+        let notes = try (-7...0).map { offset in
+            try store.capture(text: "Search frame beacon \(offset)",
+                at: Calendar.current.date(byAdding: .day, value: offset, to: Date())!)[0]
+        }
+        let previews = PreviewService(store: store)
+        defer { previews.cancelNetwork() }
+        for origin in [BoardRoute.inbox, .daily, .weekly, .library, .reminders] {
+            let suite = "DaBinSearchSizing.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: WeeklyWindowNotificationClient()))
+            let controller = CornerController(state: state, input: InputService(store: store),
+                placementDefaults: defaults, animateRobotTransitions: false)
+            controller.startWindowObservation()
+            defer { controller.shutdown() }
+            if origin == .weekly { state.openWeekly() } else { state.navigate(to: origin) }
+            controller.openDaily()
+            settle()
+            let original = controller.board.frame
+            let days = state.weeklyDays
+            state.updateOrbitSearch("Search frame beacon")
+            settle()
+            expect(state.route == .search && controller.board.frame == original,
+                   "Search from \(origin) keeps the exact native workspace frame")
+            expect(state.searchScope == .all && state.searchDateGroups.count == 8,
+                   "Search from \(origin) includes all eight receipt dates instead of the selected day")
+            state.filter = .files
+            settle()
+            expect(controller.board.frame == original && state.searchDateGroups.isEmpty,
+                   "An empty Search filter from \(origin) preserves the same window")
+            state.filter = .all
+            state.openCapture(notes[0].id)
+            settle()
+            state.back()
+            settle()
+            expect(state.route == .search && controller.board.frame == original,
+                   "Back from a result restores \(origin)'s exact Search frame")
+            if origin == .weekly {
+                controller.toggleExpandedWindow()
+                settle()
+                expect(controller.board.frame.width < original.width,
+                       "Restore still works immediately after returning to expanded weekly Search from a result")
+                controller.toggleExpandedWindow()
+                settle()
+                expect(controller.board.frame == original,
+                       "Expand restores weekly Search after its result-return Restore action")
+            }
+            state.back()
+            settle()
+            expect(state.route == origin && controller.board.frame == original && state.weeklyDays == days,
+                   "Leaving Search restores \(origin)'s original frame and selected weekly dates")
+            if origin == .weekly {
+                let savedNormal = defaults.array(forKey: CornerController.boardSizeKey) as? [Double]
+                controller.resizeBoardFromUser(to: NSRect(x: screen.visibleFrame.minX + 20,
+                    y: screen.visibleFrame.maxY - 570, width: 700, height: 570))
+                controller.finishBoardResize()
+                settle()
+                let resized = controller.board.frame
+                state.updateOrbitSearch("Search frame beacon")
+                settle()
+                expect(controller.board.frame == resized,
+                       "Searching a manually resized Week retains its deliberate dimensions")
+                controller.toggleExpandedWindow()
+                settle()
+                expect(controller.board.frame == screen.visibleFrame,
+                       "Search keeps the explicit Expand action available")
+                controller.toggleExpandedWindow()
+                settle()
+                expect(controller.board.frame == resized,
+                       "Restore during weekly Search returns to its exact previous dimensions")
+                state.back()
+                settle()
+                expect(state.route == .weekly && controller.board.frame == resized,
+                       "Back from weekly Search retains the manually chosen Week size")
+                expect(defaults.array(forKey: CornerController.boardSizeKey) as? [Double] == savedNormal,
+                       "Weekly Search and its resize actions preserve the normal window preference")
+            }
+        }
+    }
+
     @MainActor static func main() throws {
         let visible = NSRect(x: 0, y: 24, width: 1920, height: 1056)
         let nearLeft = NSRect(x: 30, y: 700, width: 400, height: 290)
@@ -359,6 +442,7 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
         try checkEmptyWeeklyPanel(root: root, defaults: defaults, screen: screen)
         try checkSelectedDateSizing(root: root, screen: screen)
         try checkSelectedDateSizing(root: root, screen: screen, coupledSizing: true)
+        try checkSearchSizing(root: root, screen: screen)
         previews.cancelNetwork()
         print("Weekly window checks: \(checks), failures: \(failures.count)")
         if !failures.isEmpty { exit(1) }

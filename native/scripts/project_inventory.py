@@ -18,6 +18,7 @@ RESOURCE_TYPES = {
     "Resources/export_codex_ai_work.py": "text.script.python",
     "Resources/ReMarkableFormatNotices.txt": "text",
     "Resources/ZstandardLicense.txt": "text",
+    "Resources/TinyCLIPNotices.txt": "text",
     "Resources/robot.svg": "image.svg",
 }
 
@@ -38,6 +39,15 @@ def resources():
 
 def source_group(path):
     name = path.stem
+    if name.startswith("LocalImage") and name != "LocalImageSearchControls": return "Services"
+    if name == "SmartSearchQuery": return "State and Domain"
+    if name in {"LocalAssistanceService", "LocalAssistanceContext", "AIToolDiscovery", "AIToolApplicationClassifier",
+                "AIToolExportFolders", "AIToolExportDiscovery", "AIExportWatchFiles", "AIExportWatchController",
+                "MCPCodexDeclarations", "MCPConfiguration", "MCPConfigurationAccess", "MCPToolCatalog",
+                "MCPWorkspaceConfiguration", "MeetingHebrewTranscription", "MeetingRecapService", "MeetingAssistant", "MeetingContext", "MeetingContextIndex"}:
+        return "Services"
+    if name in {"MCPRecordedExchanges", "LocalAssistanceTasks", "ProjectAssistanceContext", "MeetingNotes", "MeetingCommitments", "MeetingDraft"}:
+        return "State and Domain"
     if name.startswith("ReMarkable"):
         return "Interface" if name == "ReMarkableSettingsSection" else "Services"
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):
@@ -49,9 +59,9 @@ def source_group(path):
     if name in {"InputService", "PreviewService", "ContentIndexService", "ReminderService", "ReminderLifecycle", "PreviewRequest",
                 "AutoCaptureService", "AutoCaptureFingerprint", "AppClipboard", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:
         return "Services"
-    if name in {"VoiceAudioRecorder", "VoiceTranscriptionService", "VoiceRecordingCoordinator", "VoiceTranscriptionController", "VoiceSessionTermination"}:
+    if name in {"VoiceAudioRecorder", "VoiceSystemAudio", "VoiceAudioCheck", "VoiceTranscriptionService", "VoiceRecordingCoordinator", "VoiceTranscriptionController", "VoiceSessionTermination"}:
         return "Services"
-    if name in {"CornerController", "CornerGeometry", "DesktopPresentation", "RobotView", "WindowDragHandle", "DailyCaptureView",
+    if name in {"CornerController", "CompactRecordingWindow", "CornerGeometry", "DesktopPresentation", "RobotView", "WindowDragHandle", "DailyCaptureView",
                 "AutoCaptureRobotPresenter", "AutoCaptureRobotCelebration", "RobotLifecycle", "RobotAppFrameView", "VoiceRecordingRobotView"}:
         return "Desktop"
     return "Interface"

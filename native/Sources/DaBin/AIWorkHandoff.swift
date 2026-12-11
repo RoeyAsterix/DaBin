@@ -4,13 +4,13 @@ import UniformTypeIdentifiers
 
 /// User-editable, local handoff for a particular saved revision. No tool is contacted.
 struct AIWorkHandoffDraft {
-    let deliverable: String
-    let context: String
-    let version: String?
-    let source: URL?
-    let inputs: [String]
-    let approval: String?
-    let followingPrompt: String?
+    var deliverable: String
+    var context: String
+    var version: String?
+    var source: URL?
+    var inputs: [String]
+    var approval: String?
+    var followingPrompt: String?
     var brief: String
     var constraints = ""
     var nextQuestion = ""
@@ -90,9 +90,9 @@ struct AIWorkHandoffDraft {
 
     var body: some View {
         Button { editing = true } label: {
-            Label(showsShortTitle ? "Handoff" : "Handoff & export…", systemImage: "square.and.arrow.up")
+            Label(showsShortTitle ? "Handoff" : "Handoff…", systemImage: "square.and.arrow.up")
         }
-            .accessibilityLabel("Handoff & export")
+            .accessibilityLabel("Handoff")
             .accessibilityIdentifier("ai-work-handoff-" + item.id.uuidString)
             .sheet(isPresented: $editing) {
                 if let draft = AIWorkHandoffDraft(item: item, versionNumber: version, store: state.store) {
@@ -113,9 +113,16 @@ struct AIWorkHandoffDraft {
     @State private var error: String?
     @State private var plan: HandoffExportPlan?
     @State private var selected = Set<UUID>()
+    @State private var assistedBriefs = HandoffScopedBriefs()
+    @AppStorage(LocalAssistancePreference.enabledKey) private var assistanceEnabled = false
     @State private var exporting = false
+    @State private var includeBrief = true
+    @State private var addingFiles = false
+    @State private var additionTask: Task<Void, Never>?
+    @State private var savedPicker: HandoffSavedPickerRequest?
     @State private var activePresentation: UUID?
     let candidates: [HandoffExportCandidate]
+    let loadAvailableCandidates: @MainActor () -> [HandoffExportCandidate]
     let scope: String
     let exported: (URL) -> Void
     let copy: (String) throws -> Void
@@ -123,7 +130,8 @@ struct AIWorkHandoffDraft {
     private let saveArchive: SaveArchive
 
     init(draft: AIWorkHandoffDraft, copy: @escaping (String) throws -> Void, close: @escaping () -> Void,
-         candidates: [HandoffExportCandidate] = [], scope: String = "Chosen version",
+         candidates: [HandoffExportCandidate] = [], loadAvailableCandidates: @escaping @MainActor () -> [HandoffExportCandidate] = { [] },
+         scope: String = "Chosen version",
          exported: @escaping (URL) -> Void = { _ in },
          saveArchive: @escaping SaveArchive = AIWorkHandoffView.saveReviewedArchive) {
         _draft = State(initialValue: draft)
@@ -131,6 +139,7 @@ struct AIWorkHandoffDraft {
         self.copy = copy
         self.close = close
         self.candidates = candidates
+        self.loadAvailableCandidates = loadAvailableCandidates
         self.scope = scope
         self.exported = exported
         self.saveArchive = saveArchive
@@ -138,8 +147,8 @@ struct AIWorkHandoffDraft {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Handoff & export").font(.title2.bold())
-            if draft.deliverable != "Handoff & export" {
+            Text("Handoff").font(.title2.bold())
+            if draft.deliverable != "Handoff & export" && draft.deliverable != "Handoff" {
                 Text(verbatim: draft.deliverable).font(.headline).lineLimit(2)
             }
             if !candidates.isEmpty {
@@ -152,10 +161,20 @@ struct AIWorkHandoffDraft {
             }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Handoff view")
             ScrollView {
               VStack(alignment: .leading, spacing: 14) {
-                if !candidates.isEmpty { fileReview }
+                fileReview
+                if assistanceEnabled, let plan {
+                    HandoffAssistance(plan: plan, context: .init(scope: briefScope, constraints: draft.constraints,
+                        nextAction: draft.nextQuestion, existingBrief: briefField.wrappedValue)) { suggestion in
+                        assistedBriefs[briefScope] = suggestion
+                        preview = false
+                    }.disabled(exporting)
+                }
+                Toggle("Include brief in handoff ZIP", isOn: $includeBrief)
+                    .disabled(exporting)
+                    .accessibilityIdentifier("handoff-include-brief")
                 if preview {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(candidates.isEmpty ? "Brief" : "Handoff.txt").font(.headline)
+                        Text(includeBrief ? "Brief" : "Brief · not included in ZIP").font(.headline)
                         Text(verbatim: reviewedText).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("ai-handoff-preview")
@@ -164,8 +183,8 @@ struct AIWorkHandoffDraft {
                     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line).allowsHitTesting(false))
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Prompt excerpt / brief").font(.headline)
-                        TextEditor(text: $draft.brief).font(.body).frame(minHeight: 62)
+                        Text("Purpose and context").font(.headline)
+                        TextEditor(text: briefField).font(.body).frame(minHeight: 62)
                             .accessibilityLabel("Brief").accessibilityIdentifier("ai-handoff-brief")
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.25)))
                         Text("Constraints to keep").font(.headline)
@@ -174,17 +193,20 @@ struct AIWorkHandoffDraft {
                         Text("Next action").font(.headline)
                         TextField("What needs to happen next?", text: $draft.nextQuestion, axis: .vertical)
                             .textFieldStyle(.roundedBorder).accessibilityIdentifier("ai-handoff-next")
-                        if let prompt = draft.followingPrompt, draft.nextQuestion.isEmpty {
+                        if showsAnchorContext, let prompt = draft.followingPrompt, draft.nextQuestion.isEmpty {
                             Button("Use the following prompt") { draft.nextQuestion = prompt }.buttonStyle(.link)
                                 .accessibilityIdentifier("ai-handoff-use-following")
                         }
-                        if !draft.inputs.isEmpty {
+                        if showsAnchorContext && !draft.inputs.isEmpty {
                             Toggle("Include input descriptions (\(draft.inputs.count))", isOn: $draft.includeInputs)
                             Text("Input descriptions go in the brief. Select any files you want to include above.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        if draft.approval != nil { Toggle("Include approval", isOn: $draft.includeApproval) }
-                        if draft.source != nil { Toggle("Include source link", isOn: $draft.includeSource) }
+                        if (showsAnchorContext && draft.approval != nil) ||
+                            (plan?.items.contains { selected.contains($0.id) && $0.candidate.approval != nil } ?? false) {
+                            Toggle("Include approval", isOn: $draft.includeApproval)
+                        }
+                        if showsAnchorContext && draft.source != nil { Toggle("Include source link", isOn: $draft.includeSource) }
                     }
                 }
               }.padding(1)
@@ -196,28 +218,37 @@ struct AIWorkHandoffDraft {
                     .accessibilityIdentifier("ai-handoff-cancel")
                 Button("Copy brief") {
                     do { try copy(reviewedText); close() } catch { self.error = error.localizedDescription }
-                }.disabled(exporting || (!candidates.isEmpty && plan == nil))
+                }.disabled(exporting || addingFiles || plan == nil)
                     .accessibilityIdentifier("ai-handoff-copy")
-                if !candidates.isEmpty {
+                if plan?.items.isEmpty == false {
                     Button(exporting ? "Saving…" : "Save ZIP…", action: exportFiles)
-                        .disabled(exporting || plan == nil || selected.isEmpty)
+                        .disabled(exporting || addingFiles || plan == nil || selected.isEmpty)
+                        .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                         .keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-handoff-export")
                 }
-            }
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
         }.padding(18).frame(minWidth: 326, idealWidth: 490, minHeight: 340, idealHeight: 620)
             .background(Palette.surface)
             .daBinBubbleMenuHost()
             .onAppear {
                 activePresentation = UUID()
                 exporting = false
+                addingFiles = false
             }
-            .onDisappear { activePresentation = nil }
+            .onDisappear {
+                activePresentation = nil
+                additionTask?.cancel()
+                additionTask = nil
+            }
+            .sheet(item: $savedPicker) { request in
+                HandoffSavedFilePicker(candidates: request.candidates) { chosen in
+                    savedPicker = nil
+                    appendCandidates(chosen)
+                } close: { savedPicker = nil }
+            }
             .task {
-                guard !candidates.isEmpty else { return }
-                let worker = Task.detached(priority: .utility) { try HandoffExportPlan.prepare(candidates) }
                 do {
-                    let prepared = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
-                    try Task.checkCancellation()
+                    let prepared = try await HandoffExportPlan.prepareForReview(candidates)
                     plan = prepared
                     selected = prepared.defaultSelection
                 } catch is CancellationError { }
@@ -225,21 +256,63 @@ struct AIWorkHandoffDraft {
             }
     }
 
+    private var briefScope: HandoffBriefScope {
+        HandoffBriefScope(selected: selected, includeApproval: draft.includeApproval)
+    }
+
+    private var briefField: Binding<String> {
+        Binding(get: { assistedBriefs[briefScope] ?? (showsAnchorContext ? draft.brief : "") }, set: { value in
+            assistedBriefs[briefScope] = value
+        })
+    }
+
+    private var showsAnchorContext: Bool {
+        candidates.first.map { selected.contains($0.id) } ?? true
+    }
+
+    private var effectiveDraft: AIWorkHandoffDraft {
+        var result = draft
+        result.brief = briefField.wrappedValue
+        if !showsAnchorContext {
+            result.deliverable = "Handoff"
+            result.context = ""
+            result.version = nil
+            result.source = nil
+            result.inputs = []
+            result.approval = nil
+            result.followingPrompt = nil
+        }
+        return result
+    }
+
     private var reviewedText: String {
-        guard let plan else { return draft.text }
-        return draft.text + "\n\nFiles reviewed\n" + plan.summary(selected: selected, includeApproval: draft.includeApproval)
+        guard let plan else { return effectiveDraft.text }
+        return plan.reviewedBrief(effectiveDraft.text, selected: selected, includeApproval: draft.includeApproval)
     }
 
     private var fileReview: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let plan {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ZIP contents").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Files in this handoff").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(scope).font(.caption).foregroundStyle(Palette.muted)
-                    Text("Handoff.txt and \(selected.count) selected \(selected.count == 1 ? "file" : "files")")
+                    Text((includeBrief ? "Handoff.txt and " : "") + "\(selected.count) selected \(selected.count == 1 ? "file" : "files")")
                         .font(.subheadline.weight(.medium))
                         .accessibilityIdentifier("handoff-export-contents")
                 }
+                HStack {
+                    Button("Add from DaBin…") {
+                        let existing = Set(plan.items.map(\.id))
+                        let available = loadAvailableCandidates().filter { !existing.contains($0.id) }
+                        savedPicker = HandoffSavedPickerRequest(candidates: available)
+                    }
+                        .disabled(addingFiles || exporting)
+                        .accessibilityIdentifier("handoff-add-saved")
+                    Button("Add files…", action: chooseFiles)
+                        .disabled(addingFiles || exporting)
+                        .accessibilityIdentifier("handoff-add-files")
+                    if addingFiles { ProgressView().controlSize(.small) }
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 let columns = plan.items.count == 1 ? [GridItem(.flexible(), alignment: .topLeading)]
                     : [GridItem(.adaptive(minimum: 136), spacing: 10, alignment: .topLeading)]
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
@@ -251,6 +324,40 @@ struct AIWorkHandoffDraft {
                     }
                 }
             } else { ProgressView("Checking and saving the review copies…").controlSize(.small) }
+        }
+    }
+
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.title = "Add files to the handoff"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        appendCandidates(panel.urls.map { HandoffExportCandidate(fileURL: $0) })
+    }
+
+    private func appendCandidates(_ additions: [HandoffExportCandidate]) {
+        guard let current = plan, let presentation = activePresentation, !additions.isEmpty, !addingFiles, !exporting else { return }
+        addingFiles = true
+        error = nil
+        let names = Set(current.items.compactMap { $0.entry?.name })
+        additionTask = Task { @MainActor in
+            defer {
+                if activePresentation == presentation {
+                    addingFiles = false
+                    additionTask = nil
+                }
+            }
+            do {
+                let added = try await HandoffExportPlan.prepareForReview(additions, reserving: names)
+                guard activePresentation == presentation else { return }
+                plan = HandoffExportPlan(items: current.items + added.items)
+                selected.formUnion(added.defaultSelection)
+            } catch is CancellationError { }
+            catch {
+                if activePresentation == presentation { self.error = error.localizedDescription }
+            }
         }
     }
 
@@ -275,7 +382,8 @@ struct AIWorkHandoffDraft {
 
     private func exportFiles() {
         guard let plan, let presentation = activePresentation, !selected.isEmpty, !exporting else { return }
-        let entries = plan.entries(selected: selected, brief: draft.text, includeApproval: draft.includeApproval)
+        let entries = plan.entries(selected: selected, brief: effectiveDraft.text,
+                                   includeApproval: draft.includeApproval, includeBrief: includeBrief)
         let count = selected.count
         exporting = true
         error = nil
@@ -300,13 +408,76 @@ struct AIWorkHandoffDraft {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = "DaBin-Handoff.zip"
-        panel.title = "Export reviewed files"
-        panel.message = "Handoff.txt and \(fileCount) selected \(fileCount == 1 ? "file" : "files")."
+        panel.title = "Save handoff"
+        let includesBrief = entries.contains { $0.name == "Handoff.txt" }
+        panel.message = (includesBrief ? "Handoff.txt and " : "") + "\(fileCount) selected \(fileCount == 1 ? "file" : "files")."
         guard panel.runModal() == .OK, let destination = panel.url else { return nil }
         let access = destination.startAccessingSecurityScopedResource()
         defer { if access { destination.stopAccessingSecurityScopedResource() } }
         try await Task.detached(priority: .utility) { try ShelfExport.write(entries, to: destination) }.value
         return destination
+    }
+}
+
+private struct HandoffSavedPickerRequest: Identifiable {
+    let id = UUID()
+    let candidates: [HandoffExportCandidate]
+}
+
+@MainActor private struct HandoffSavedFilePicker: View {
+    let candidates: [HandoffExportCandidate]
+    let add: ([HandoffExportCandidate]) -> Void
+    let close: () -> Void
+    @State private var query = ""
+    @State private var selected = Set<UUID>()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add files from DaBin").font(.title2.bold())
+            TextField("Search files or projects", text: $query).textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("handoff-saved-search")
+            let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let matches = candidates.filter { candidate in
+                phrase.isEmpty || candidate.title.localizedStandardContains(phrase)
+                    || (candidate.project?.localizedStandardContains(phrase) ?? false)
+            }
+            if matches.isEmpty {
+                Text("No matching files.").foregroundStyle(Palette.muted)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(matches) { candidate in
+                            Button {
+                                if selected.contains(candidate.id) { selected.remove(candidate.id) }
+                                else { selected.insert(candidate.id) }
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: selected.contains(candidate.id) ? "checkmark.circle.fill" : "circle")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: candidate.title).lineLimit(2)
+                                        if let project = candidate.project { Text(verbatim: project).font(.caption).foregroundStyle(Palette.muted) }
+                                        if let problem = candidate.unavailable { Text(verbatim: problem).font(.caption).foregroundStyle(Palette.muted) }
+                                    }
+                                    Spacer(minLength: 0)
+                                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            .disabled(candidate.unavailable != nil)
+                            .accessibilityLabel(candidate.title)
+                            .accessibilityValue(selected.contains(candidate.id) ? "Selected" : "Not selected")
+                            .accessibilityIdentifier("handoff-saved-file-" + candidate.id.uuidString)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Button("Add files") { add(candidates.filter { selected.contains($0.id) }) }
+                    .disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("handoff-saved-add")
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
+        }.padding(18).frame(minWidth: 326, idealWidth: 480, minHeight: 280, idealHeight: 450)
+            .background(Palette.surface).daBinBubbleMenuHost()
     }
 }
 
@@ -334,6 +505,12 @@ struct AIWorkHandoffDraft {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(included ? "Included in ZIP" : "Excluded from ZIP").foregroundStyle(Palette.muted)
+                if included {
+                    Button("Remove from handoff") { included = false }
+                        .buttonStyle(.link).disabled(exporting)
+                        .accessibilityLabel("Remove \(filename) from handoff")
+                        .accessibilityIdentifier("handoff-remove-file-" + item.id.uuidString)
+                }
                 if includeApproval && included, let approval = item.candidate.approval {
                     Label(approval, systemImage: "checkmark.seal.fill").foregroundStyle(Palette.completed)
                 }
@@ -404,7 +581,10 @@ struct AIWorkHandoffDraft {
         AIWorkHandoffView(draft: draft ?? AIWorkHandoffDraft(title: title, context: scope), copy: { text in
             try WorkspaceClipboard.write(text)
             state.status = AppStatusMessage(text: "Handoff copied.", severity: .success)
-        }, close: close, candidates: candidates, scope: scope, exported: { _ in
+        }, close: close, candidates: candidates, loadAvailableCandidates: {
+            state.activeCaptures.filter { $0.attachmentRelativePath != nil || AIWorkFileRetention(capture: $0).isFileOutput }
+                .map { HandoffExportCandidate(capture: $0, store: state.store) }
+        }, scope: scope, exported: { _ in
             state.status = AppStatusMessage(text: "Reviewed files exported.", severity: .success)
         })
     }

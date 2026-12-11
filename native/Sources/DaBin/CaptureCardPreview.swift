@@ -6,9 +6,16 @@ import UniformTypeIdentifiers
 /// These decisions inspect metadata only; file validation/decoding stays in
 /// the existing bounded background cache.
 @MainActor enum CaptureCardPreviewPolicy {
+    /// HTML thumbnail caches can contain a valid but blank Quick Look bitmap.
+    /// Treat the saved webpage as a file, including before old metadata is repaired.
+    static func usesCompactFileFallback(_ capture: Capture) -> Bool {
+        SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename)
+            || SavedFilePreviewPolicy.isHTML(filename: capture.aiWork?.path)
+    }
+
     static func hasMedia(_ capture: Capture) -> Bool {
         capture.aiWork?.path != nil || [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind)
-            || capture.thumbnailRelativePath != nil
+            || capture.thumbnailRelativePath != nil || GoogleWorkspaceFile(capture: capture) != nil
     }
 
     static func primaryCapture(store: CaptureStore, capture: Capture) -> Capture? {
@@ -21,7 +28,9 @@ import UniformTypeIdentifiers
         if hasMedia(capture) { return capture }
         guard capture.isTask else { return nil }
         // Prefer an image/page over an unsupported attachment's filename.
-        return attachments.first { [.image, .pdf].contains($0.kind) || $0.thumbnailRelativePath != nil }
+        return attachments.first {
+            !usesCompactFileFallback($0) && ([.image, .pdf].contains($0.kind) || $0.thumbnailRelativePath != nil)
+        }
             ?? attachments.first(where: hasMedia)
     }
 
@@ -76,7 +85,7 @@ import UniformTypeIdentifiers
     /// A newly authored task stores its entered text as its title. Other captures
     /// acquire an authored title only when the user names them in the editor.
     static func cardTitle(_ capture: Capture) -> String? {
-        guard capture.hasCustomTitle || capture.kind == .task else { return nil }
+        guard capture.hasCustomTitle || capture.kind == .task || capture.voiceMetadata?.meeting?.recap?.headline != nil else { return nil }
         let title = capture.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? nil : title
     }
@@ -127,6 +136,7 @@ import UniformTypeIdentifiers
     }
 
     static func canPreviewOriginal(_ capture: Capture) -> Bool {
+        guard !usesCompactFileFallback(capture) else { return false }
         if [.image, .pdf, .ai].contains(capture.kind) { return true }
         guard let name = capture.originalFilename else { return false }
         let ext = (name as NSString).pathExtension
@@ -137,7 +147,7 @@ import UniformTypeIdentifiers
     }
 
     static func requests(store: CaptureStore, capture: Capture) -> [CapturePreviewImageRequest] {
-        guard capture.voiceMetadata == nil else { return [] }
+        guard capture.voiceMetadata == nil, !usesCompactFileFallback(capture) else { return [] }
         var files: [CapturePreviewFileReference] = []
         if let thumbnail = CapturePreviewFileReference.thumbnail(store: store, capture: capture) { files.append(thumbnail) }
         if canPreviewOriginal(capture),
@@ -184,7 +194,8 @@ struct CaptureThumbnailAspect: PreferenceKey {
 enum AIWorkCardPreviewContent {
     case image(DecodedCapturePreview), text(String), loading, fallback
 
-    init(rendered: AIWorkRenderedFile?, loading: Bool) {
+    init(rendered: AIWorkRenderedFile?, loading: Bool, allowsMediaPreview: Bool = true) {
+        guard allowsMediaPreview else { self = .fallback; return }
         switch rendered {
         case .image(let image, _): self = .image(image)
         case .text(let text, _) where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty: self = .text(text)
@@ -214,7 +225,8 @@ enum AIWorkCardPreviewContent {
         let file = AIWorkConversationFile(store: store, item: capture)
         let current = file != nil && loadedFile == file ? result : nil
         VStack(alignment: .leading, spacing: 5) {
-            content(AIWorkCardPreviewContent(rendered: current, loading: file != nil),
+            content(AIWorkCardPreviewContent(rendered: current, loading: file != nil,
+                        allowsMediaPreview: !CaptureCardPreviewPolicy.usesCompactFileFallback(capture)),
                     AIWorkFileRetention(capture: capture).afterVerification(current?.available ?? (file == nil ? false : nil)))
             if showsRetention {
                 AIWorkRetentionLabel(capture: capture, verified: current?.available ?? (file == nil ? false : nil))
@@ -267,7 +279,7 @@ extension AIWorkMetadata {
             }
             .frame(width: zoom.fontSize(15, maximum: 20), height: zoom.fontSize(15, maximum: 20))
             .accessibilityHidden(true)
-            Text(verbatim: excerpt)
+            SearchHighlightText(excerpt)
                 .modifier(CapturePreviewZoomFont(size: 14, maximum: 20))
                 .foregroundStyle(Palette.foreground)
                 .lineSpacing(zoom.lineSpacing(2)).lineLimit(2)
@@ -287,6 +299,7 @@ extension AIWorkMetadata {
     let compact: Bool
     let prompt: String?
     var previewFocused = false
+    var showsFallbackFilename = true
 
     var body: some View {
         ZStack {
@@ -299,7 +312,7 @@ extension AIWorkMetadata {
                     .accessibilityLabel(capture.originalFilename.map { "File preview: " + $0 } ?? "File preview")
                     .accessibilityIdentifier("ai-card-file-" + capture.id.uuidString)
             case .text(let text):
-                Text(verbatim: text)
+                SearchHighlightText(text)
                     .modifier(CapturePreviewZoomFont(size: 13, maximum: 19,
                         design: AIWorkConversationFile.textDesign(filename: capture.originalFilename, kind: capture.kind)))
                     .lineSpacing(2).foregroundStyle(Palette.foreground).lineLimit(previewFocused ? 5 : compact ? 2 : 3)
@@ -310,7 +323,12 @@ extension AIWorkMetadata {
             case .loading:
                 ProgressView().controlSize(.small).accessibilityLabel("Loading file preview")
             case .fallback:
-                if let prompt {
+                if CaptureCardPreviewPolicy.usesCompactFileFallback(capture) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        CaptureCardFileSummary(capture: capture, showsFilename: showsFallbackFilename)
+                        if let prompt { AIWorkPromptCaption(capture: capture, text: prompt).padding(.horizontal, 10).padding(.bottom, 10) }
+                    }
+                } else if let prompt {
                     AIWorkPromptCaption(capture: capture, text: prompt)
                         .padding(10)
                 } else {
@@ -322,6 +340,11 @@ extension AIWorkMetadata {
         .frame(maxWidth: .infinity, maxHeight: content.usesMediaHeight ? .infinity : nil, alignment: .leading)
         .background(Palette.soft)
         .multilineTextAlignment(.leading).clipped()
+        .preference(key: CaptureThumbnailAspect.self, value: {
+            guard previewFocused, case .image(let bitmap) = content else { return nil }
+            let ratio = CGFloat(bitmap.image.width) / CGFloat(bitmap.image.height)
+            return ratio
+        }())
     }
 }
 
@@ -364,7 +387,10 @@ private struct AIWorkCardActionLabel: LabelStyle {
     var body: some View {
         BuddyActionFlow(spacing: 6) {
             if AIWorkFileRetention(capture: capture).hasSavedCopy {
-                AIWorkDownloadButton(state: state, capture: capture)
+                AIWorkDownloadButton(state: state, capture: capture, showsShortTitle: true)
+                AIWorkFileDragHandle(state: state, capture: capture)
+            } else if AIWorkDownloadAvailability(capture: capture).currentFile != nil {
+                AIWorkDownloadButton(state: state, capture: capture, showsShortTitle: true)
             }
             // Source navigation stays available even if a saved copy later
             // disappears or fails verification. It never substitutes live bytes.
@@ -377,54 +403,36 @@ private struct AIWorkCardActionLabel: LabelStyle {
     }
 }
 
-private struct AIWorkCompactActionLabel: LabelStyle {
-    var unifiedTaskControl = false
+/// All card file actions use the same icon slot and native 32-point target.
+/// Icon presentation keeps full action names in accessibility and tooltips.
+struct CardActionLabelStyle: LabelStyle {
+    var iconOnly = false
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {
-            configuration.icon
-            configuration.title
-        }
-        .fixedSize()
-        .padding(.horizontal, unifiedTaskControl ? 0 : 3)
-        .frame(minHeight: unifiedTaskControl ? nil : 28)
-        .contentShape(Rectangle())
+            configuration.icon.frame(width: 16, height: 16)
+            if !iconOnly { configuration.title.lineLimit(1) }
+        }.fixedSize().contentShape(Rectangle())
     }
 }
 
-/// Task cards use the same compact command family as their comments and focus
-/// controls. Other capture cards retain their existing borderless footer.
-private struct AIWorkCardActionAppearance: ViewModifier {
-    let unified: Bool
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if unified { content.buttonStyle(DaBinActionButtonStyle(compact: true)) }
-        else { content.buttonStyle(.borderless) }
-    }
-}
-
-/// One footer replaces the separate provider/chat hint and bordered file row.
-/// Keep real controls outside the preview's click and native drag surfaces.
-@MainActor struct AIWorkCardActions: View {
+/// Project, calendar and search share the same action geometry. The lobby
+/// places these items in its existing flow, so a nested flow cannot claim a row.
+@MainActor struct AIWorkCardActionItems: View {
     let state: AppState
     @ObservedObject var capture: Capture
     var conversationTitle = "Chat"
+    var iconOnly = false
     @Environment(\.workspaceZoom) private var zoom
-    @Environment(\.daBinAccent) private var accent
-    @Environment(\.unifiedTaskActionControls) private var unifiedControls
 
     var body: some View {
         if let work = capture.aiWork {
-            BuddyActionFlow(spacing: 6) {
-                if work.originalSourceURL != nil || CodexCurrentFile.recordedURL(work) != nil {
-                    AIWorkOriginalAction(state: state, capture: capture, presentation: .card)
-                } else {
-                    Label {
-                        Text(AIWorkOriginalAction.shortSource(work.source))
-                    } icon: {
-                        AIWorkSourceIcon(source: work.source, size: 13)
-                    }
-                    .foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("ai-card-source-" + capture.id.uuidString)
+            let availability = AIWorkDownloadAvailability(capture: capture)
+            Group {
+                if availability == .saved {
+                    AIWorkDownloadButton(state: state, capture: capture, showsShortTitle: true)
+                    AIWorkFileDragHandle(state: state, capture: capture, compact: iconOnly)
+                } else if availability.currentFile != nil {
+                    AIWorkDownloadButton(state: state, capture: capture, showsShortTitle: true)
                 }
                 Button { state.openAIWorkThread(capture.id) } label: {
                     Label(conversationTitle == "Chat" ? (work.isFigmaLinkOnly ? "Details" : "Chat") : conversationTitle,
@@ -434,19 +442,38 @@ private struct AIWorkCardActionAppearance: ViewModifier {
                 .accessibilityHint("Open the saved AI work in DaBin")
                 .accessibilityIdentifier("ai-card-chat-" + capture.id.uuidString)
                 .buddyHelp(work.isFigmaLinkOnly ? "View saved file details in DaBin" : "View the saved conversation in DaBin")
-                if AIWorkFileRetention(capture: capture).hasSavedCopy {
-                    AIWorkDownloadButton(state: state, capture: capture, showsShortTitle: true)
+                if work.originalSourceURL != nil || CodexCurrentFile.recordedURL(work) != nil {
+                    AIWorkOriginalAction(state: state, capture: capture, presentation: .card)
+                        .labelStyle(CardActionLabelStyle(iconOnly: true))
+                        .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                } else if availability != .saved {
+                    AIWorkSourceIcon(source: work.source, size: 13)
+                        .frame(width: 32, height: 32).foregroundStyle(Palette.muted)
+                        .accessibilityLabel(work.source)
+                        .accessibilityIdentifier("ai-card-source-" + capture.id.uuidString)
+                        .buddyHelp(work.source)
                 }
             }
-            .font(.system(size: zoom.fontSize(12, maximum: 16), weight: .medium))
-            .labelStyle(AIWorkCompactActionLabel(unifiedTaskControl: unifiedControls))
-            .modifier(AIWorkCardActionAppearance(unified: unifiedControls))
-            .controlSize(.small)
-            .foregroundStyle(accent)
-            .tint(accent)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("ai-card-actions-" + capture.id.uuidString)
+            .font(.system(size: zoom.fontSize(12, maximum: 15), weight: .medium))
+            .labelStyle(CardActionLabelStyle(iconOnly: iconOnly))
+            .buttonStyle(DaBinActionButtonStyle(iconOnly: iconOnly, compact: true))
         }
+    }
+}
+
+@MainActor struct AIWorkCardActions: View {
+    let state: AppState
+    @ObservedObject var capture: Capture
+    var conversationTitle = "Chat"
+    var conversationIconOnly = false
+
+    var body: some View {
+        BuddyActionFlow(spacing: 4) {
+            AIWorkCardActionItems(state: state, capture: capture,
+                                 conversationTitle: conversationTitle, iconOnly: conversationIconOnly)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ai-card-actions-" + capture.id.uuidString)
     }
 }
 
@@ -461,6 +488,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
     var showsFallbackPrompt = true
     var showsRetentionStatus = false
     var previewFocused = false
+    var showsCardIdentity = true
     @Environment(\.workspaceZoom) private var zoom
 
     var body: some View {
@@ -471,12 +499,14 @@ private struct AIWorkCardActionAppearance: ViewModifier {
                     AIWorkSavedCardFile(store: store, capture: capture, showsRetention: showsRetentionStatus) { content, retention in
                         let previewHeight = (previewFocused ? 212 : narrow ? 104 : compact ? 120 : 172) * min(1.25, zoom.factor)
                         AIWorkCardThumbnail(capture: capture, content: content, compact: compact, prompt: matchedPrompt ?? prompt,
-                                            previewFocused: previewFocused)
+                                            previewFocused: previewFocused, showsFallbackFilename: false)
                             .frame(height: content.usesMediaHeight ? previewHeight : nil)
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line, lineWidth: 0.6))
-                        if !previewFocused { identity(work, retention: retention) }
-                        else if case .fallback = content { identity(work, retention: retention) }
+                        if showsCardIdentity {
+                            if !previewFocused { identity(work, retention: retention) }
+                            else if case .fallback = content { identity(work, retention: retention) }
+                        }
                         if let matchedPrompt {
                             switch content {
                             case .image, .text: AIWorkPromptCaption(capture: capture, text: matchedPrompt)
@@ -485,7 +515,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
                         }
                     }
                 } else {
-                    identity(work, retention: AIWorkFileRetention(capture: capture))
+                    if showsCardIdentity { identity(work, retention: AIWorkFileRetention(capture: capture)) }
                     if let caption = matchedPrompt ?? prompt { AIWorkPromptCaption(capture: capture, text: caption) }
                 }
             }
@@ -498,7 +528,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
         HStack(spacing: 6) {
             // The filename gives the preview a stable, recognisable identity.
             // Keep it to one line so the file or producing prompt remains the focus.
-            Text(verbatim: work.cardHeading)
+            SearchHighlightText(work.cardHeading)
                 .modifier(CapturePreviewZoomFont(size: 14, maximum: 20, weight: .semibold))
                 .lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(Palette.foreground)
@@ -532,10 +562,23 @@ private struct AIWorkCardActionAppearance: ViewModifier {
     private var requests: [CapturePreviewImageRequest] { CaptureCardPreviewPolicy.requests(store: store, capture: capture) }
 
     var body: some View {
-        if capture.aiWork?.path != nil {
+        if let file = GoogleWorkspaceFile(capture: capture) {
+            GoogleWorkspacePreviewLabel(store: store, capture: capture, file: file, compact: compactFallback)
+        } else if compactFallback && CaptureCardPreviewPolicy.usesCompactFileFallback(capture) {
+            // Condensed task/archive rows already put the file identity beside
+            // this thumbnail. Do not squeeze a second text block into its icon slot.
+            Image(systemName: "globe")
+                .daBinSymbolInk(Palette.muted).font(.system(size: 17))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.soft)
+                .accessibilityLabel("HTML webpage: " + CaptureCardPreviewPolicy.fallbackFilename(capture))
+                .accessibilityIdentifier("card-file-symbol-" + capture.id.uuidString)
+        } else if capture.aiWork?.path != nil {
             AIWorkSavedCardFile(store: store, capture: capture) { content, _ in
-                AIWorkCardThumbnail(capture: capture, content: content, compact: compactFallback, prompt: capture.aiWork?.cardPrompt, previewFocused: fitsMedia)
+                AIWorkCardThumbnail(capture: capture, content: content, compact: compactFallback, prompt: capture.aiWork?.cardPrompt, previewFocused: fitsMedia, showsFallbackFilename: !fitsMedia)
             }
+        } else if CaptureCardPreviewPolicy.usesCompactFileFallback(capture) {
+            CaptureCardFileSummary(capture: capture, showsFilename: !fitsMedia)
         } else {
             standardThumbnail
         }
@@ -551,7 +594,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
         let metadata = String(capture.previewDescription.prefix(600)).trimmingCharacters(in: .whitespacesAndNewlines)
         // The filename is an accessible child only in the unavailable state.
         // Keep an identity in the group label when no saved filename exists.
-        let unavailableLabel = capture.originalFilename?.isEmpty == false
+        let unavailableLabel = !fitsMedia && capture.originalFilename?.isEmpty == false
             ? "\(captureTypeLabel(capture.kind)) preview unavailable"
             : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable"
         return ZStack {
@@ -576,11 +619,16 @@ private struct AIWorkCardActionAppearance: ViewModifier {
             } else if loading {
                 ProgressView().controlSize(.small).accessibilityLabel("Loading preview")
             } else if !excerpt.isEmpty {
-                Text(excerpt)
+                SearchHighlightText(excerpt)
                     .modifier(CapturePreviewZoomFont(size: 12, maximum: 16))
                     .lineLimit(compactFallback ? 4 : 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: fitsMedia ? nil : .infinity, alignment: .topLeading)
+                    .padding(fitsMedia ? 6 : 10)
+            } else if fitsMedia {
+                Label("Preview unavailable", systemImage: kindSymbol(capture.kind))
+                    .modifier(CapturePreviewZoomFont(size: 11, maximum: 15))
+                    .foregroundStyle(Palette.muted).lineLimit(2)
+                    .padding(6)
             } else if compactFallback {
                 HStack(alignment: .top, spacing: 4) {
                     Image(systemName: kindSymbol(capture.kind)).font(.system(size: 11))
@@ -589,7 +637,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
                             .modifier(CapturePreviewZoomFont(size: 10, maximum: 12, weight: .medium))
                             .lineLimit(2).truncationMode(.middle)
                         if !metadata.isEmpty {
-                            Text(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 12)).lineLimit(2)
+                            SearchHighlightText(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 12)).lineLimit(2)
                         }
                         CaptureCardFilename(capture: capture)
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -599,7 +647,7 @@ private struct AIWorkCardActionAppearance: ViewModifier {
                     Image(systemName: kindSymbol(capture.kind)).font(.system(size: 14))
                     Text("Preview unavailable").modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(1)
                     if !metadata.isEmpty {
-                        Text(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(2)
+                        SearchHighlightText(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(2)
                     }
                     CaptureCardFilename(capture: capture)
                 }.foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(8)
@@ -609,7 +657,8 @@ private struct AIWorkCardActionAppearance: ViewModifier {
         .accessibilityLabel(capture.voiceMetadata.map { "Voice caption, " + $0.durationLabel + ". " + String($0.searchableText.prefix(220)) } ?? (ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : unavailableLabel))
         .accessibilityIdentifier("card-media-\(capture.voiceMetadata != nil ? "voice" : ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
         .preference(key: CaptureThumbnailAspect.self, value: ready ? image.flatMap {
-            $0.size.height > 0 ? max(0.5, min(2.5, $0.size.width / $0.size.height)) : nil
+            $0.size.height > 0 ? (fitsMedia ? $0.size.width / $0.size.height
+                : max(0.5, min(2.5, $0.size.width / $0.size.height))) : nil
         } : nil)
         .task(id: requests) {
             let decoded = await CaptureCardPreviewLoader.image(for: requests)
@@ -617,6 +666,38 @@ private struct AIWorkCardActionAppearance: ViewModifier {
             let image = decoded.map { NSImage(cgImage: $0.image, size: NSSize(width: $0.image.width, height: $0.image.height)) }
             loaded = LoadedThumbnail(requests: requests, image: image)
         }
+    }
+}
+
+/// A retained webpage is useful even when no safe, meaningful in-app preview
+/// exists. Keep its identity readable without reserving an empty image canvas.
+@MainActor private struct CaptureCardFileSummary: View {
+    @ObservedObject var capture: Capture
+    var showsFilename = true
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "globe").daBinSymbolInk(Palette.muted).font(.system(size: 17))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                if showsFilename {
+                    SearchHighlightText(CaptureCardPreviewPolicy.fallbackFilename(capture))
+                        .modifier(CapturePreviewZoomFont(size: 13, maximum: 18, weight: .medium))
+                        .foregroundStyle(Palette.foreground).lineLimit(2).truncationMode(.middle)
+                        .accessibilityIdentifier("card-filename-" + capture.id.uuidString)
+                }
+                Text("HTML webpage · View in a browser")
+                    .modifier(CapturePreviewZoomFont(size: 11, maximum: 15))
+                    .foregroundStyle(Palette.muted).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.soft)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("card-file-summary-" + capture.id.uuidString)
     }
 }
 
@@ -712,41 +793,12 @@ extension View {
     }
 }
 
-/// Width-driven preview proposals avoid GeometryReader state and never load
-/// originals synchronously. A compact media card still displays real content.
-struct CaptureCardMediaLayout: Layout {
-    var compact = false
-    var factor: CGFloat = 1
-    var bubbleAspect: CGFloat?
-    var previewFocused = false
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 320
-        let scale = factor.isFinite ? min(2, max(0.75, factor)) : 1
-        if previewFocused {
-            // Decoding a thumbnail must not resize a lobby card underneath
-            // the reader. Fit the whole image/page inside this stable slot.
-            return CGSize(width: width, height: min(230 * min(1.15, scale), max(150, width * 0.66)))
-        }
-        if let ratio = bubbleAspect {
-            let heightLimit = (compact ? 64.0 : 86.0) * scale
-            let imageWidth = min(width, heightLimit * ratio, 164 * scale)
-            return CGSize(width: imageWidth, height: min(heightLimit, imageWidth / ratio))
-        }
-        return CGSize(width: width, height: compact ? min(150, max(100, width * 0.58))
-            : min(260, max(160, width * 0.67)) * min(1.15, scale))
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for subview in subviews {
-            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
-        }
-    }
-}
-
-/// A task's large preview opens the task's content page. Individual attachment
-/// destinations remain explicit and accessible in the count menu below it.
+/// A Google Workspace preview opens its linked file. Other task previews open
+/// the task itself, with individual attachments available in the count menu.
 @MainActor struct CaptureCardMedia: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.captionSelection) private var selection
     @State private var loadedAspect: CGFloat?
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
@@ -759,14 +811,41 @@ struct CaptureCardMediaLayout: Layout {
 
     var body: some View {
         let children = attachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
-        if let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: children) {
+        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: children)
+        if let media, let file = GoogleWorkspaceFile(capture: media) {
+            let preview = GoogleWorkspacePreview(store: state.store, capture: media, file: file, compact: compact) {
+                if let select { select() } else { selection?.toggle([capture]) }
+            }
+            Group {
+                if file.url != nil, CapturePreviewFileReference.thumbnail(store: state.store, capture: media) != nil {
+                    CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
+                        bubbleAspect: previewFocused ? loadedAspect : workspaceStyle.usesRoundedSurfaces ? 1.32 : nil,
+                        previewFocused: previewFocused, intrinsicContent: previewFocused && loadedAspect == nil) {
+                        preview
+                    }
+                } else {
+                    preview.frame(idealWidth: 180, maxWidth: .infinity)
+                        .frame(height: zoom.value(previewFocused ? 36 : compact ? 54 : 78))
+                }
+            }
+            .onPreferenceChange(CaptureDetailMediaAspect.self) { loadedAspect = $0 }
+            .clipShape(RoundedRectangle(cornerRadius: workspaceStyle.usesRoundedSurfaces ? 16 : 9))
+            .frame(maxWidth: previewFocused ? .infinity : nil, alignment: .center)
+            .captureDragSource(state: state, capture: media)
+        } else if let media {
             let preview = CaptureCardOpenButton(state: state, capture: capture,
                                                 open: open.map { callback in { callback(capture) } }, select: select,
                                                 exposesPreviewContents: true) {
-                CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
-                    bubbleAspect: workspaceStyle.usesRoundedSurfaces ? loadedAspect ?? (media.kind == .pdf ? 0.75 : 1.32) : nil,
-                    previewFocused: previewFocused) {
-                    CaptureCardThumbnail(store: state.store, capture: media, compactFallback: compact, fitsMedia: previewFocused)
+                Group {
+                    if CaptureCardPreviewPolicy.usesCompactFileFallback(media) {
+                        CaptureCardThumbnail(store: state.store, capture: media, fitsMedia: previewFocused)
+                    } else {
+                        CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
+                            bubbleAspect: previewFocused ? loadedAspect : workspaceStyle.usesRoundedSurfaces ? loadedAspect ?? (media.kind == .pdf ? 0.75 : 1.32) : nil,
+                            previewFocused: previewFocused, intrinsicContent: previewFocused && loadedAspect == nil) {
+                            CaptureCardThumbnail(store: state.store, capture: media, compactFallback: compact, fitsMedia: previewFocused)
+                        }
+                    }
                 }
                 .onPreferenceChange(CaptureThumbnailAspect.self) { loadedAspect = $0 }
                 .clipShape(RoundedRectangle(cornerRadius: workspaceStyle.usesRoundedSurfaces ? 16 : 9))
@@ -780,7 +859,7 @@ struct CaptureCardMediaLayout: Layout {
                     AIWorkCardActions(state: state, capture: media)
                 }
             } else {
-                preview
+                preview.frame(maxWidth: previewFocused ? .infinity : nil, alignment: .center)
             }
         }
     }
@@ -792,6 +871,7 @@ struct CaptureCardMediaLayout: Layout {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var resolvedAttachments: [Capture]? = nil
+    var compact = false
 
     var body: some View {
         let attachments = resolvedAttachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
@@ -803,7 +883,7 @@ struct CaptureCardMediaLayout: Layout {
                         .accessibilityIdentifier("card-attachment-open-\(attachment.id.uuidString)")
                 }
             } label: {
-                Label("\(attachments.count) \(attachments.count == 1 ? "attachment" : "attachments")", systemImage: "paperclip")
+                Label(compact ? "\(attachments.count)" : "\(attachments.count) \(attachments.count == 1 ? "attachment" : "attachments")", systemImage: "paperclip")
                     .font(unifiedControls ? nil : .system(size: 11, weight: .medium))
                     .frame(minHeight: unifiedControls ? nil : 32)
             }.menuStyle(.button)
@@ -824,7 +904,7 @@ struct CaptureCardMediaLayout: Layout {
     @ObservedObject var capture: Capture
     var body: some View {
         if let name = capture.originalFilename, !name.isEmpty {
-            Text(name).font(.system(size: 10)).foregroundStyle(Palette.muted)
+            SearchHighlightText(name).font(.system(size: 10)).foregroundStyle(Palette.muted)
                 .lineLimit(1).truncationMode(.middle)
                 .accessibilityLabel("Filename: \(name)").buddyHelp(name)
                 .accessibilityIdentifier("card-filename-\(capture.id.uuidString)")
@@ -882,17 +962,17 @@ struct CaptureCardMediaLayout: Layout {
                     CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
                         VStack(alignment: .leading, spacing: 5) {
                             if let heading, showsHeading {
-                                Text(heading).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
+                                SearchHighlightText(heading).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
                                     .strikethrough(capture.isTask && capture.isCompleted)
                                     .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                                     .lineLimit(compact ? 2 : 3)
                             }
                             if let snippetName, snippetName != heading {
-                                Text("Snippet · \(snippetName)").modifier(CapturePreviewZoomFont(size: 12, maximum: 18))
+                                SearchHighlightText("Snippet · \(snippetName)").modifier(CapturePreviewZoomFont(size: 12, maximum: 18))
                                     .foregroundStyle(Palette.muted).lineLimit(1)
                             }
                             if showsText, !text.isEmpty, text != heading {
-                                Text(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
+                                SearchHighlightText(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
                                     .foregroundStyle(Palette.foreground).lineSpacing(2)
                                     .lineLimit(compact ? 4 : 6)
                             }
@@ -937,7 +1017,7 @@ struct CaptureCardMediaLayout: Layout {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "text.bubble").foregroundStyle(accent)
-                    Text(String(capture.comment.prefix(240))).lineLimit(2)
+                    SearchHighlightText(String(capture.comment.prefix(240))).lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
                 .font(.system(size: 11))

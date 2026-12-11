@@ -84,6 +84,20 @@ enum ExplorerTransfer {
         }
     }
 
+    /// The explicit file drag never substitutes a provider link or a current workspace file.
+    @MainActor
+    static func savedAIFileDrag(for capture: Capture, store: CaptureStore, stagingRoot: URL? = nil) throws -> [NSPasteboardWriting] {
+        guard capture.deletedAt == nil, store.currentCapture(id: capture.id) === capture,
+              let expected = AIWorkFileRetention(capture: capture).expectedVerification,
+              let source = store.managedURL(for: capture), let name = capture.originalFilename else {
+            throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title)
+        }
+        let snapshot = try OutgoingFileSnapshot.prepare(source: source, filename: name, stagingRoot: stagingRoot, expected: expected)
+        let identity = try JSONEncoder().encode([capture.id])
+        return [NativeCaptureWriter(base: snapshot.url as NSURL, identity: identity,
+            image: LazyImageRepresentation(url: snapshot.url), fileURL: snapshot.url, snapshot: snapshot)]
+    }
+
     @MainActor
     static func itemProvider(for capture: Capture, store: CaptureStore, includeInternalReference: Bool = true, stagingRoot: URL? = nil) throws -> NSItemProvider {
         guard capture.deletedAt == nil, store.captures.contains(where: { $0 === capture }) else {
@@ -664,6 +678,7 @@ final class ExplorerCaptureController: ObservableObject {
         guard let state else { return }
         let errors = failures
         state.didCapture(captures)
+        state.recordManualFiles(captures)
         let affected = captures + moved
         // InputService owns accepted destinations, including late promises
         // remapped by project management. Never reapply a stale closure value.

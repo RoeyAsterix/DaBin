@@ -102,6 +102,17 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         state.filter = .links
         guard OrbitProjectGroup.groups(state: state).isEmpty else { throw problem("Hidden receipts or project notes escaped the link filter") }
         state.filter = .all
+        let earlier = Calendar.current.date(byAdding: .day, value: -20, to: base)!
+        let later = Calendar.current.date(byAdding: .day, value: -10, to: base)!
+        state.workspace.selectDates(ProjectDateSelection(start: earlier, end: later))
+        let excludedDates = OrbitProjectGroup.contents(state: state)
+        guard excludedDates.groups.isEmpty && excludedDates.eligibleByProject.isEmpty else {
+            throw problem("Exact dates must filter project notes, delivered files and prompt-only context together")
+        }
+        state.workspace.dateFilter = .anytime
+        guard OrbitProjectGroup.groups(state: state).contains(where: { $0.project == project && $0.notebook != nil }) else {
+            throw problem("Clearing exact dates must restore project cards and their notes")
+        }
         _ = state.navigateProject(project)
         for width in [CGFloat(400), CGFloat(1024)] {
             try await render(state: state, theme: theme, saved: saved, other: other, task: task,
@@ -116,7 +127,25 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         }
         try await verifyLobbyRefinements(state: state, image: image, document: saved, task: task, out: fixture, pasteboard: pasteboard, openedFolder: { openedFolder })
         try await checkInboxClicks(state: state, out: fixture, pasteboard: pasteboard)
-        print("PASS: Native Orbit projects verified preview-first image/PDF and unsupported-file cards, independent selection/Shelf/actions, real compact and wide click navigation, exact prompt/output, retained versus referenced bytes, linked task identity, project/filter scope, and compact/expanded renders.")
+        print("PASS: Native Orbit projects verified compact card headers, bottom project/date rows, image/PDF and unsupported-file previews, independent selection/Shelf/actions, real compact and wide click navigation, exact prompt/output, retained versus referenced bytes, linked task identity, project/filter scope, and compact/expanded renders.")
+    }
+
+    static func checkProjectContentsHistory(state: AppState, project: String, in host: NSView) async throws {
+        let contents = "orbit-project-contents-" + WorkspaceSnapshot.projectKey(project)
+        let start = state.navigationHistory.index
+        guard press(try await require(contents, in: host)) else { throw problem("Project Contents was not actionable") }
+        _ = try await require("project-workspace", in: host)
+        guard state.navigationHistory.index == start + 1, state.libraryProject == project else {
+            throw problem("Opening an already scoped project's Contents must add one history visit")
+        }
+        guard press(try await require("board-back", in: host)) else { throw problem("Project Back was not actionable") }
+        _ = try await require("orbit-project-board", in: host)
+        guard state.libraryProject == project else { throw problem("Back changed the selected project") }
+        guard press(try await require("board-forward", in: host)) else { throw problem("Project Forward was not actionable") }
+        _ = try await require("project-workspace", in: host)
+        guard state.libraryProject == project else { throw problem("Forward changed the selected project") }
+        guard press(try await require("board-back", in: host)) else { throw problem("Project Back was not actionable after Forward") }
+        _ = try await require("orbit-project-board", in: host)
     }
 
     static func verifyLobbyRefinements(state: AppState, image: Capture, document: Capture, task: Capture, out: URL,
@@ -140,23 +169,56 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                 window.contentView = view; window.orderFront(nil)
                 try await settleInline(view)
                 let media = try await require("card-media-open-" + capture.id.uuidString, in: view)
-                let name = try await require("caption-file-identity-" + capture.id.uuidString, in: view)
-                if capture === illustrator {
-                    _ = try await require("card-media-ready-" + illustrator.id.uuidString, in: view)
+                if capture === document {
+                    try await checkSavedCaptionPreview(capture: capture, media: media, in: view)
+                } else {
+                    _ = try await require("card-media-ready-" + capture.id.uuidString, in: view)
                 }
-                guard frame(media).width >= width - 100, frame(media).height >= 150,
-                      frame(name).maxY <= frame(media).minY + 1 else {
-                    throw problem("Caption lobby must lead with a large full-width preview, then filename: media=\(frame(media)), name=\(frame(name))")
+                let name = try await require("caption-file-identity-" + capture.id.uuidString, in: view)
+                let select = try await require("caption-select-" + capture.id.uuidString, in: view)
+                let card = try await require("capture-card-" + capture.id.uuidString, in: view)
+                let receipt = try await require("capture-project-priority-" + capture.id.uuidString, in: view)
+                // AppKit frames use bottom-left screen coordinates. The caption
+                // and receipt follow the artwork, side by side if both fit.
+                let filename = frame(name), metadata = frame(receipt)
+                let metadataFollowsName = metadata.maxX > filename.maxX && metadata.minX >= filename.maxX - 1
+                    || metadata.maxY <= filename.minY - 1
+                // The PNG fixture is 800 × 460. The PDF and Illustrator fixtures
+                // use the same 320 × 180 page. Each keeps its aspect at either window width.
+                let aspect: CGFloat = capture === image ? 800.0 / 460 : 320.0 / 180
+                let padding = DaBinBubbleShape.contentInsets(for: .card)
+                let availableWidth = frame(card).width - padding.leading - padding.trailing
+                let expectedWidth = min(availableWidth, 230 * aspect)
+                guard expectedWidth > 0, abs(frame(media).width - expectedWidth) <= 2,
+                      abs(frame(media).height - expectedWidth / aspect) <= 2,
+                      abs(frame(media).midX - frame(card).midX) <= 2,
+                      frame(select).width >= 31.5, frame(select).height >= 31.5,
+                      frame(card).insetBy(dx: -1, dy: -1).contains(frame(select)),
+                      frame(select).minX - frame(card).minX <= 24,
+                      frame(card).maxY - frame(select).maxY <= 24,
+                      frame(select).minY >= frame(media).maxY + 2,
+                      filename.maxY <= frame(media).minY - 2,
+                      metadata.maxY <= frame(media).minY - 2,
+                      metadataFollowsName, !metadata.intersects(filename) else {
+                    throw problem("Caption order must be controls, centered aspect-fitted preview, filename and receipt: expected width=\(expectedWidth), card=\(frame(card)), select=\(frame(select)), media=\(frame(media)), name=\(filename), receipt=\(metadata)")
                 }
                 if capture.aiWork?.path != nil {
                     let actions = try await require("ai-card-actions-" + capture.id.uuidString, in: view)
                     _ = try await require("ai-card-chat-" + capture.id.uuidString, in: view)
                     _ = try await require("ai-download-file-" + capture.id.uuidString, in: view)
-                    guard frame(actions).maxY <= frame(name).minY + 1 else {
-                        throw problem("Caption filename must precede the AI file action row")
+                    guard frame(actions).maxY <= min(filename.minY, metadata.minY) - 2 else {
+                        throw problem("AI file actions must follow the preview, filename and receipt")
                     }
                 }
                 let id = capture.id.uuidString
+                let pin = frame(try await require("shelf-pin-" + id, in: view))
+                let more = frame(try await require("capture-more-" + id, in: view))
+                let contentActions = frame(try await require("caption-content-actions-" + id, in: view))
+                guard pin.minY >= frame(media).maxY + 2, more.minY >= frame(media).maxY + 2,
+                      more.minX >= pin.maxX, frame(card).maxX - more.maxX <= 24,
+                      contentActions.maxY <= min(filename.minY, metadata.minY) - 2 else {
+                    throw problem("Shelf and More must stay above the preview, and card actions below its details: pin=\(pin), more=\(more), actions=\(contentActions), receipt=\(metadata)")
+                }
                 let controls = ["caption-select-", "shelf-pin-", "capture-copy-", "capture-convert-to-task-", "capture-original-folder-", "capture-trash-", "capture-more-"]
                 var targets: [CGRect] = []
                 for prefix in controls {
@@ -211,14 +273,41 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             }.padding(14).environment(\.daBinWorkspaceStyle, .orbit).preferredColorScheme(.light))
             view.frame = NSRect(origin: .zero, size: size); view.sizingOptions = []; window.contentView = view; window.orderFront(nil)
             try await settleInline(view)
-            var buttons: [NSObject] = []
-            for action in ["open", "plan", "reminder"] {
-                buttons.append(try await require("orbit-task-action-" + action + "-" + task.id.uuidString, in: view))
+            // Resize a single expanded card so a stale layout or duplicated command
+            // cannot be hidden by creating a fresh view for every measurement.
+            for cardWidth in [CGFloat(320), 400, 600, 1024, width] {
+                window.setContentSize(CGSize(width: cardWidth, height: size.height))
+                try await settleInline(view)
+                var targets: [CGRect] = []
+                for action in ["open", "plan", "reminder"] {
+                    let button = try await require("orbit-task-action-" + action + "-" + task.id.uuidString, in: view)
+                    let bounds = frame(button)
+                    guard bounds.height >= 37 else { throw problem("Task action target too small: " + action) }
+                    targets.append(bounds)
+                }
+                let focus = try await require("task-focus-duration-" + task.id.uuidString, in: view)
+                targets.append(frame(focus))
+                let comments = frame(try await require("capture-comment-thread", in: view))
+                for (index, target) in targets.enumerated() {
+                    guard target.height >= 31, window.frame.insetBy(dx: -1, dy: -1).contains(target),
+                          target.minY >= comments.maxY - 1,
+                          targets.prefix(index).allSatisfy({ !$0.intersects(target) }) else {
+                        throw problem("Task action outside the window or overlapping at \(cardWidth): \(targets)")
+                    }
+                    if index > 0 {
+                        let previous = targets[index - 1]
+                        let sameRow = abs(previous.midY - target.midY) <= 1
+                        guard sameRow ? previous.maxX <= target.minX + 1 : previous.minY >= target.maxY - 1 else {
+                            throw problem("Task footer reading order at \(cardWidth): \(targets)")
+                        }
+                    }
+                }
+                if cardWidth >= 600 {
+                    guard targets.allSatisfy({ abs($0.midY - targets[0].midY) <= 1 }) else {
+                        throw problem("Task commands leave an unnecessary row at \(cardWidth): \(targets)")
+                    }
+                }
             }
-            for button in buttons { guard frame(button).height >= 37 else { throw problem("Task actions need a readable 38pt target") } }
-            for i in buttons.indices { for j in buttons.indices where i < j {
-                guard !frame(buttons[i]).intersects(frame(buttons[j])) else { throw problem("Task actions overlap at compact width") }
-            }}
             if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("task-actions-\(Int(width)).png"))
@@ -552,10 +641,11 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         }
     }
 
-    static func axNodes(_ host: NSObject) -> [String: NSObject] {
+    static func axNodes(_ host: NSObject, inspect: ((NSObject) -> Void)? = nil) -> [String: NSObject] {
         var output: [String: NSObject] = [:], seen = Set<ObjectIdentifier>()
         func visit(_ value: Any) {
             guard let node = value as? NSObject, seen.insert(ObjectIdentifier(node)).inserted else { return }
+            inspect?(node)
             let id = NSSelectorFromString("accessibilityIdentifier")
             if node.responds(to: id), let key = node.perform(id)?.takeUnretainedValue() as? String { output[key] = node }
             let names = NSSelectorFromString("accessibilityAttributeNames"), attr = NSSelectorFromString("accessibilityAttributeValue:")
@@ -573,6 +663,57 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         visit(host)
         if host is NSView { NSAccessibility.unignoredChildren(from: [host]).forEach(visit) }
         return output
+    }
+
+    static func checkSavedCaptionPreview(capture: Capture, media: NSObject, in host: NSView) async throws {
+        let id = capture.id.uuidString
+        let fileID = "ai-card-file-" + id
+        let retentionID = "ai-file-retention-" + id
+        guard let filename = capture.originalFilename else { throw problem("Missing saved PDF fixture filename") }
+        let previewLabel = "File preview: " + filename
+        var observed = Set<String>()
+        for _ in 0..<45 {
+            host.layoutSubtreeIfNeeded()
+            let nodes = axNodes(host)
+            // The enclosing button can combine its visible file and status labels
+            // into one native element, or expose them as separate children.
+            if nodes[fileID + "-" + retentionID] != nil || (nodes[fileID] != nil && nodes[retentionID] != nil) {
+                observed = titleText(in: host, matching: media)
+                if observed.contains(where: { $0.contains(previewLabel) })
+                    && observed.contains(where: { $0.contains("Saved copy") }) { return }
+            }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        throw problem("Saved PDF preview must expose its filename and retained-copy status: expected \(previewLabel); observed \(observed.sorted()); capture identifiers \(axNodes(host).keys.filter { $0.contains(id) }.sorted())")
+    }
+
+    static func titleText(in host: NSView, matching title: NSObject) -> Set<String> {
+        // The id can belong to the title's drag wrapper while the button or its
+        // static text exposes the filename. Restrict the search to that heading.
+        let heading = frame(title).insetBy(dx: -1, dy: -1)
+        var result = Set<String>()
+        func record(_ value: Any?) {
+            if let text = (value as? String) ?? (value as? NSAttributedString)?.string, !text.isEmpty {
+                result.insert(text)
+            }
+        }
+        _ = axNodes(host) { node in
+            let bounds = frame(node)
+            guard !bounds.isEmpty, heading.contains(CGPoint(x: bounds.midX, y: bounds.midY)),
+                  heading.intersects(bounds) else { return }
+            for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
+                let selector = NSSelectorFromString(name)
+                if node.responds(to: selector) { record(node.perform(selector)?.takeUnretainedValue()) }
+            }
+            let names = NSSelectorFromString("accessibilityAttributeNames")
+            let attribute = NSSelectorFromString("accessibilityAttributeValue:")
+            guard node.responds(to: attribute), node.responds(to: names),
+                  let supported = node.perform(names)?.takeUnretainedValue() as? [String] else { return }
+            for name in ["AXTitle", "AXDescription", "AXValue"] where supported.contains(name) {
+                record(node.perform(attribute, with: name as NSString)?.takeUnretainedValue())
+            }
+        }
+        return result
     }
 
     static func render(state: AppState, theme: ThemeSettings, saved: Capture, other: Capture, task: Capture, size: NSSize, out: URL) async throws {
@@ -595,6 +736,9 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             var windows: CFTypeRef?
             return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
         }.value
+        if size.width == 400, let project = state.libraryProject {
+            try await checkProjectContentsHistory(state: state, project: project, in: host)
+        }
         var nodes: [String: NSObject] = [:]
         for _ in 0..<45 {
             host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
@@ -625,20 +769,32 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         let pin = try await require("shelf-pin-" + savedID, in: host)
         let more = try await require("project-more-" + cardID, in: host)
         try checkHeaderGeometry(card: card, select: select, pin: pin, more: more, preview: preview)
+        try await checkBoardCardGeometry(capture: saved, card: card,
+            contentID: "project-preview-" + cardID, titleID: "orbit-file-name-" + savedID,
+            actionIDs: ["ai-card-chat-" + savedID, "ai-original-file-" + savedID,
+                        "ai-download-file-" + savedID, "project-ai-make-task-" + savedID,
+                        toggleID,
+                        "orbit-receipt-task-" + task.id.uuidString])
         guard frame(file).height >= 90, frame(preview).height >= 90,
               frame(preview).insetBy(dx: -2, dy: -2).contains(frame(file)),
               axNodes(host)["project-preview-full-screen-" + cardID] == nil else {
-            throw problem("The actual PDF must lead the lobby card with its explicit thread action and verified AI reader route preserved: preview=\(frame(preview)), file=\(frame(file))")
+            throw problem("The actual PDF must remain readable below the compact controls with its explicit thread action and verified AI reader route preserved: preview=\(frame(preview)), file=\(frame(file))")
         }
         for id in ["ai-approved-version-", "ai-file-retention-", "ai-card-chat-", "ai-original-file-",
-                   "ai-download-file-", "ai-work-inputs-"] {
+                   "ai-download-file-"] {
             _ = try await require(id + savedID, in: host)
+        }
+        guard axNodes(card)["ai-work-inputs-" + savedID] == nil else {
+            throw problem("Project cards must not show an Inputs action")
         }
         let taskID = "capture:" + task.id.uuidString
         let taskCard = try await require("project-card-" + taskID, in: host)
         let taskPreview = try await require("project-preview-" + taskID, in: taskCard)
         _ = try await require("ai-card-file-" + savedID, in: taskPreview)
         _ = try await require("project-task-toggle-" + taskID, in: taskCard)
+        try await checkBoardCardGeometry(capture: task, card: taskCard,
+            contentID: "project-preview-" + taskID, titleID: "capture-open-title-" + task.id.uuidString,
+            actionIDs: ["project-task-toggle-" + taskID, "card-attachments-" + task.id.uuidString])
         guard saved.parentTaskID == task.id, frame(taskPreview).height >= 90,
               axNodes(taskCard)["project-preview-full-screen-" + taskID] == nil else {
             throw problem("A parent task's lobby card must keep its exact saved-PDF attachment preview and completion control")
@@ -656,9 +812,11 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         }
         try await settleInline(host)
         let inline = try await require(threadID, in: host)
-        _ = try await require("orbit-file-thread-turn-" + savedID + "-chosen", in: inline)
+        let producingPromptID = "orbit-file-thread-turn-" + savedID + "-chosen"
+        _ = try await require(producingPromptID, in: host)
         guard value(try await require(toggleID, in: host)) == "Expanded", state.route == .library,
               state.aiWorkThreadCaptureID == nil, axNodes(inline)["project-card-" + cardID] == nil,
+              axNodes(inline)[producingPromptID] == nil,
               press(try await require(toggleID, in: host)) else {
             throw problem("Inline thread disclosure must preserve the route without duplicating the selected file or opening its full conversation")
         }
@@ -795,6 +953,16 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             let header = try await require("orbit-project-toggle-" + groupID, in: host)
             var cards: [NSObject] = []
             for item in items { cards.append(try await require("project-card-capture:" + item.id.uuidString, in: group)) }
+            for (item, card) in zip(items, cards) {
+                let itemID = ProjectWorkspaceItem.capture(item).id
+                let titleID = item === task ? "capture-open-title-" + item.id.uuidString : nil
+                let contentID = item === image ? "project-preview-" + itemID
+                    : item === text ? "project-details-" + itemID : "capture-open-title-" + item.id.uuidString
+                try await checkBoardCardGeometry(capture: item, card: card, contentID: contentID,
+                    titleID: titleID,
+                    actionIDs: item === task ? ["project-task-toggle-" + itemID] : [],
+                    contentBelowControls: item !== task)
+            }
             let initial = frame(cards[0])
             guard !axNodes(group).keys.contains(where: { $0.hasPrefix("orbit-file-thread-toggle-") }),
                   cards.allSatisfy({ frame($0).width >= 240 }) else {
@@ -921,12 +1089,22 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         let coverBytes = try pdfCover()
         let socialBytes = try imageFixture()
         let captionBytes = Data("Pocket-sized notes for a slower world.".utf8)
+        let currentPrompt = """
+        Make Cedar larger and create a social tile. Keep the forest-green circle and generous margins from the approved cover, with a readable title and quiet supporting text.
+
+        Prepare the editable cover PDF and a separate social image. The client needs both files for different destinations, so preserve their names and keep each output linked to this exact request. Do not replace the earlier saved proof or its short caption.
+
+        Use warm paper tones, a restrained green palette and consistent spacing. Check the smallest text on the social image, keep the cover artwork centered, and leave room around the title at narrow sizes. The review should make it clear which prompt produced each file and allow the saved original to be opened without changing the project selection.
+
+        Final acceptance note: retain the Cedar leaf mark beside the closing line.
+        """
         func exchange(_ turn: String, at offset: Double, project destination: String,
                       outputs: [AIWorkReceipt.Output]) async throws -> [Capture] {
             try await state.store.importAIWork(AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Fictional/InlineThread",
                 threadID: "inline-thread-fixture", threadTitle: "Cedar cover exploration", parentThreadID: nil,
                 turnID: turn, occurredAt: base.addingTimeInterval(offset),
-                prompt: turn == "earlier" ? "Create the first Cedar cover and a short caption." : "Make Cedar larger and create a social tile.",
+                prompt: turn == "current" ? currentPrompt : turn == "earlier"
+                    ? "Create the first Cedar cover and a short caption." : "Make Cedar larger and create a social tile.",
                 outputs: outputs), projectName: destination)
         }
         let earlier = try await exchange("earlier", at: -180, project: project, outputs: [
@@ -949,11 +1127,19 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             throw problem("Inline-thread synthetic receipts are incomplete")
         }
         try state.store.moveToTrash(deletedFile)
+        let originalStyle = theme.workspaceStyle
         let originalDarkMode = theme.darkModeEnabled
-        defer { theme.setDarkMode(originalDarkMode) }
+        defer { theme.setWorkspaceStyle(originalStyle); theme.setDarkMode(originalDarkMode) }
         var connectionProofs: [InlineThreadPixelProof] = []
-        for (width, dark) in [(CGFloat(400), false), (CGFloat(1024), false),
-                              (CGFloat(400), true), (CGFloat(1024), true)] {
+        let variants: [(WorkspaceStyle, CGFloat, Bool)] = [
+            (.orbit, 400, false), (.orbit, 1024, false), (.orbit, 400, true), (.orbit, 1024, true),
+            (.devin, 400, true), (.devin, 1024, true)
+        ]
+        for (style, width, dark) in variants {
+            theme.setWorkspaceStyle(style)
+            if style == .devin {
+                guard theme.darkModeEnabled else { throw problem("DAVin should open its real project board in dark mode") }
+            }
             theme.setDarkMode(dark)
             state.openLibrary(); state.navigateWorkspaceMode(.collection); state.filter = .all
             state.workspace.showsOrbitProjectBoard = true
@@ -972,18 +1158,40 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             let anchorID = "project-card-capture:" + anchor.id.uuidString
             let toggleID = "orbit-file-thread-toggle-" + anchor.id.uuidString
             let threadID = "orbit-file-thread-" + anchor.id.uuidString
+            let producingPromptID = "orbit-file-thread-turn-" + anchor.id.uuidString + "-current"
             let anchorCard = try await require(anchorID, in: host)
+            let anchorPreview = try await require("project-preview-capture:" + anchor.id.uuidString, in: anchorCard)
+            // This identifier exists only after verified image/text decoding;
+            // require's bounded wait cannot mistake the loading spinner for art.
+            _ = try await require("ai-card-file-" + anchor.id.uuidString, in: anchorPreview)
+            try await settle(host)
+            let closedPrompt = try await require(producingPromptID, in: host)
+            let closedPromptText = try await require(producingPromptID + "-text", in: closedPrompt)
+            guard frame(closedPrompt).minY >= frame(anchorCard).maxY + 2,
+                  abs(frame(closedPrompt).minX - frame(anchorCard).minX) <= 2,
+                  abs(frame(closedPrompt).width - frame(anchorCard).width) <= 2,
+                  frame(closedPrompt).insetBy(dx: -1, dy: -1).contains(frame(closedPromptText)),
+                  window.frame.insetBy(dx: -1, dy: -1).contains(frame(closedPrompt)),
+                  (label(closedPromptText) + " " + value(closedPromptText)).contains("Make Cedar larger and create a social tile.") else {
+                throw problem("The exact producing prompt must be readable above its full-width file card before opening history")
+            }
+            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds.integral) {
+                host.cacheDisplay(in: host.bounds.integral, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to:
+                    out.appendingPathComponent("\(style.rawValue)-prompt-first-\(Int(width))\(dark ? "-dark" : "").png"))
+            } else { throw problem("The closed prompt-first board must produce a native screenshot") }
             let toggle = try await require(toggleID, in: anchorCard)
             guard axNodes(host)[threadID] == nil, label(toggle).contains("Open thread"),
                   state.aiWorkThreadCaptureID == nil else {
                 throw problem("A closed thread must be an explicit accessible action inside its actual anchor card")
             }
             let initialAnchor = frame(anchorCard)
+            let initialPrompt = frame(closedPrompt)
             guard press(toggle) else { throw problem("The inline thread toggle must support native accessible activation") }
             try await settleInline(host)
-            let thread = try await require(threadID, in: host)
+            var thread = try await require(threadID, in: host)
             let expanded = axNodes(thread)
-            guard expanded[anchorID] == nil,
+            guard expanded[anchorID] == nil, expanded[producingPromptID] == nil,
                   expanded["project-card-capture:" + sibling.id.uuidString] != nil,
                   expanded["project-card-capture:" + old.id.uuidString] != nil,
                   expanded["project-card-capture:" + caption.id.uuidString] != nil,
@@ -996,11 +1204,17 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                 throw problem("Inline history must show siblings and earlier records once, excluding its anchor, other projects and removed files")
             }
             let expandedAnchor = frame(try await require(anchorID, in: host))
+            let expandedPrompt = frame(try await require(producingPromptID, in: host))
             guard abs(expandedAnchor.minX - initialAnchor.minX) < 1,
                   abs(expandedAnchor.maxY - initialAnchor.maxY) < 1,
                   abs(expandedAnchor.width - initialAnchor.width) < 1,
-                  abs(expandedAnchor.height - initialAnchor.height) < 1 else {
-                throw problem("Expanding a file's thread must preserve the anchor card geometry")
+                  abs(expandedAnchor.height - initialAnchor.height) < 1,
+                  abs(expandedPrompt.minX - initialPrompt.minX) < 1,
+                  abs(expandedPrompt.minY - initialPrompt.minY) < 1,
+                  abs(expandedPrompt.width - initialPrompt.width) < 1,
+                  abs(expandedPrompt.height - initialPrompt.height) < 1,
+                  expandedPrompt.minY >= expandedAnchor.maxY + 2 else {
+                throw problem("Expanding a file's history must preserve its one producing prompt above the stable anchor card")
             }
             // Capture the actual settled board before selection, scrolling
             // or navigation changes its initial open-thread presentation.
@@ -1011,10 +1225,10 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             guard let png = bitmap.representation(using: .png, properties: [:]), png.count > 8_000 else {
                 throw problem("The open-thread screenshot is empty")
             }
-            let screenshot = out.appendingPathComponent("orbit-file-thread-\(Int(width))\(dark ? "-dark" : "").png")
+            let screenshot = out.appendingPathComponent("\(style.rawValue)-file-thread-\(Int(width))\(dark ? "-dark" : "").png")
             try png.write(to: screenshot, options: .atomic)
             print("FIXTURE: \(screenshot.path)")
-            let producingPrompt = try await require("orbit-file-thread-turn-" + anchor.id.uuidString + "-current", in: thread)
+            let producingPrompt = try await require(producingPromptID, in: host)
             connectionProofs.append(try checkInlineConnectionPixels(bitmap: bitmap, host: host,
                 board: try await require("orbit-project-board", in: host), anchor: try await require(anchorID, in: host),
                 prompt: producingPrompt,
@@ -1028,6 +1242,13 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             guard value(try await require(anchorSelectID, in: host)) == "Selected",
                   state.workspace.selectedCaptureID == anchor.id, state.route == .library else {
                 throw problem("The connection intercepted the anchor selection control")
+            }
+            if width == 400 && !dark {
+                try await checkProducingPromptDisclosure(host: host, window: window, anchor: anchor,
+                    promptID: producingPromptID, threadID: threadID, toggleID: toggleID,
+                    selectedID: anchorSelectID, expectedPrompt: currentPrompt, expectedBytes: coverBytes, state: state, out: out)
+                thread = try await require(threadID, in: host)
+                try await revealInlineControl(anchorSelectID, in: host, within: "orbit-project-board")
             }
             try await click(require(anchorSelectID, in: host), window: window, queued: true)
             try await settleInline(host)
@@ -1064,6 +1285,7 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                 try await click(require(toggleID, in: host), window: window, queued: true)
                 try await settleInline(host)
                 guard axNodes(host)[threadID] == nil,
+                      axNodes(host)[producingPromptID] != nil,
                       label(try await require(toggleID, in: host)).contains("Open thread") else {
                     throw problem("The visible connection intercepted the native close-thread click")
                 }
@@ -1112,6 +1334,7 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             guard press(try await require(toggleID, in: host)) else { throw problem("The open thread could not be closed") }
             try await settleInline(host)
             guard axNodes(host)[threadID] == nil,
+                  axNodes(host)[producingPromptID] != nil,
                   label(try await require(toggleID, in: host)).contains("Open thread") else {
                 throw problem("Closing inline history must remove its controls and restore the anchor action")
             }
@@ -1120,7 +1343,9 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                 throw problem("The thread toggle must remain actionable during rapid reversal")
             }
             try await settleInline(host)
-            guard axNodes(host)[threadID] == nil else { throw problem("Rapid reversal left a stale inline thread mounted") }
+            guard axNodes(host)[threadID] == nil, axNodes(host)[producingPromptID] != nil else {
+                throw problem("Rapid reversal must remove inline history while retaining its producing prompt")
+            }
             state.workspace.selectedCaptureID = nil
             state.filter = .files
             try await settleInline(host)
@@ -1139,7 +1364,114 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(connectionProofs).write(to: out.appendingPathComponent("inline-thread-connection-pixels.json"), options: .atomic)
-        print("PASS: Inline Orbit file threads verified visible continuous prompt/file joins in light/dark at 400/1024, native selection/disclosure clicks, scoped siblings/history, missing/deleted exclusions, independent selection, native drag writers, wide inspector and compact Back.")
+        print("PASS: Inline Orbit and DAVin file threads verified visible continuous prompt/file joins in light/dark at 400/1024, native selection/disclosure clicks, scoped siblings/history, missing/deleted exclusions, independent selection, native drag writers, wide inspector and compact Back.")
+    }
+
+    /// The prompt is an independent reading control. Expanding it must expose
+    /// the saved words without selecting a different file or opening a reader.
+    static func checkProducingPromptDisclosure(host: NSView, window: NSWindow, anchor: Capture,
+                                              promptID: String, threadID: String, toggleID: String,
+                                              selectedID: String, expectedPrompt: String, expectedBytes: Data,
+                                              state: AppState, out: URL) async throws {
+        guard expectedPrompt.count > 650, let originalURL = state.store.managedURL(for: anchor) else {
+            throw problem("Prompt disclosure QA needs a long exact prompt and a retained original file")
+        }
+        let bodyID = promptID + "-text", expandID = promptID + "-expand"
+        let collapsedHeight = frame(try await require(bodyID, in: host)).height
+        @MainActor func pressVisible(_ id: String) async throws {
+            try await revealInlineControl(id, in: host, within: "orbit-project-board")
+            let control = try await require(id, in: host)
+            guard frame(control).width >= 31.5, frame(control).height >= 31.5,
+                  window.frame.insetBy(dx: -1, dy: -1).contains(frame(control)), press(control) else {
+                throw problem("The visible prompt/history action must retain its real 32-point native target: " + id)
+            }
+            try await settleInline(host)
+        }
+        guard label(try await require(expandID, in: host)) == "Read more" else {
+            throw problem("A long producing prompt must offer a clearly named disclosure")
+        }
+        try await pressVisible(expandID)
+        let expandedText = try await require(bodyID, in: host)
+        let expandedHeight = frame(expandedText).height
+        let expandedControl = try await require(expandID, in: host)
+        @MainActor func rawMetadata(_ object: NSObject, _ name: String) -> [String: Any] {
+            let selector = NSSelectorFromString(name)
+            let raw = object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
+            let text = (raw as? String) ?? (raw as? NSAttributedString)?.string ?? ""
+            return ["type": raw.map { String(reflecting: type(of: $0)) } ?? "nil",
+                    "text": text, "length": text.count,
+                    "equalsExpected": text == expectedPrompt, "containsExpected": text.contains(expectedPrompt)]
+        }
+        let combinedText = label(expandedText) + " " + value(expandedText)
+        let evidence: [String: Any] = [
+            "bodyClass": String(reflecting: type(of: expandedText)),
+            "bodyFrame": NSStringFromRect(frame(expandedText)),
+            "collapsedHeight": collapsedHeight, "expandedHeight": expandedHeight,
+            "heightGrew": expandedHeight > collapsedHeight + 20,
+            "bodyLabel": label(expandedText), "bodyValue": value(expandedText),
+            "bodyLabelRaw": rawMetadata(expandedText, "accessibilityLabel"),
+            "bodyTitleRaw": rawMetadata(expandedText, "accessibilityTitle"),
+            "bodyValueRaw": rawMetadata(expandedText, "accessibilityValue"),
+            "bodyRoleRaw": rawMetadata(expandedText, "accessibilityRole"),
+            "combinedText": combinedText, "combinedEqualsExpected": combinedText == expectedPrompt,
+            "combinedContainsExpected": combinedText.contains(expectedPrompt),
+            "expectedPromptLength": expectedPrompt.count, "expectedPrompt": expectedPrompt,
+            "buttonClass": String(reflecting: type(of: expandedControl)),
+            "buttonFrame": NSStringFromRect(frame(expandedControl)),
+            "buttonLabel": label(expandedControl), "buttonState": value(expandedControl),
+            "buttonLabelRaw": rawMetadata(expandedControl, "accessibilityLabel"),
+            "buttonTitleRaw": rawMetadata(expandedControl, "accessibilityTitle"),
+            "buttonValueRaw": rawMetadata(expandedControl, "accessibilityValue")
+        ]
+        try JSONSerialization.data(withJSONObject: evidence, options: [.prettyPrinted, .sortedKeys])
+            .write(to: out.appendingPathComponent("orbit-prompt-disclosure-400.json"), options: .atomic)
+        print("PROMPT DISCLOSURE: height=\(collapsedHeight)->\(expandedHeight), fullText=\(combinedText.contains(expectedPrompt)), button=\(label(expandedControl)), state=\(value(expandedControl))")
+        guard expandedHeight > collapsedHeight + 20,
+              (label(expandedText) + " " + value(expandedText)).contains(expectedPrompt),
+              label(try await require(expandID, in: host)) == "Show less" else {
+            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds.integral) {
+                host.cacheDisplay(in: host.bounds.integral, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to:
+                    out.appendingPathComponent("orbit-prompt-disclosure-failure-400.png"))
+            }
+            throw problem("Read more must expose the complete saved prompt, including its final acceptance note")
+        }
+        // The expanded card (including its controls) can be taller than the
+        // board viewport. Reveal the complete reading text; independent
+        // disclosure and file actions below are scrolled to and clicked.
+        try await revealInlineControl(bodyID, in: host, within: "orbit-project-board")
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds.integral) else {
+            throw problem("The expanded producing prompt needs its native render evidence")
+        }
+        host.cacheDisplay(in: host.bounds.integral, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?.write(to:
+            out.appendingPathComponent("orbit-prompt-expanded-400.png"))
+        try await pressVisible(toggleID)
+        guard axNodes(host)[threadID] == nil,
+              label(try await require(expandID, in: host)) == "Show less",
+              abs(frame(try await require(bodyID, in: host)).height - expandedHeight) < 1 else {
+            throw problem("Closing file history must retain the expanded producing prompt and its reading height")
+        }
+        try await pressVisible(toggleID)
+        let reopenedThread = try await require(threadID, in: host)
+        guard axNodes(reopenedThread)[promptID] == nil,
+              label(try await require(expandID, in: host)) == "Show less",
+              abs(frame(try await require(bodyID, in: host)).height - expandedHeight) < 1 else {
+            throw problem("Reopening history must retain one expanded prompt instead of duplicating or collapsing it")
+        }
+        try await pressVisible(expandID)
+        guard label(try await require(expandID, in: host)) == "Read more",
+              abs(frame(try await require(bodyID, in: host)).height - collapsedHeight) < 1,
+              value(try await require(selectedID, in: host)) == "Selected",
+              state.route == .library, state.aiWorkThreadCaptureID == nil,
+              state.workspace.selectedCaptureID == anchor.id,
+              state.store.currentCapture(id: anchor.id) === anchor,
+              anchor.aiWork?.prompt == expectedPrompt,
+              AIWorkFileRetention(capture: anchor).hasSavedCopy,
+              state.store.managedURL(for: anchor) == originalURL,
+              try Data(contentsOf: originalURL) == expectedBytes else {
+            throw problem("Prompt disclosure must preserve selected capture identity, exact saved PDF bytes, prompt and project route")
+        }
     }
 
     struct InlineThreadPixelProof: Encodable {
@@ -1337,6 +1669,68 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         }
     }
 
+    /// Measure the real board's reading order and independent native targets.
+    /// No production spacing constants are used: a compact top area must leave
+    /// the saved content readable and one project/date row at the card's bottom.
+    static func checkBoardCardGeometry(capture: Capture, card: NSObject, contentID: String,
+                                       titleID: String?, actionIDs: [String], contentBelowControls: Bool = true) async throws {
+        let itemID = ProjectWorkspaceItem.capture(capture).id
+        let controls = try await require("project-card-controls-" + itemID, in: card)
+        let footer = try await require("project-card-footer-" + itemID, in: card)
+        let project = try await require("project-task-project-" + itemID, in: card)
+        let receipt = try await require("project-receipt-" + itemID, in: card)
+        let content = try await require(contentID, in: card)
+        let select = try await require("project-select-" + itemID, in: card)
+        let pin = try await require("shelf-pin-" + capture.id.uuidString, in: card)
+        let more = try await require("project-more-" + itemID, in: card)
+        let body = frame(card), upper = frame(controls), bottom = frame(footer), reading = frame(content)
+        let name = frame(project), date = frame(receipt), selection = frame(select)
+        let readableProject = label(project) + " " + value(project)
+        guard capture.projectName.map({ readableProject.contains($0) }) == true,
+              !label(receipt).isEmpty || !value(receipt).isEmpty,
+              [upper, bottom, reading, name, date].allSatisfy({ body.insetBy(dx: -1, dy: -1).contains($0) }),
+              bottom.insetBy(dx: -1, dy: -1).contains(name), bottom.insetBy(dx: -1, dy: -1).contains(date),
+              min(name.maxY, date.maxY) - max(name.minY, date.minY) > 0,
+              name.maxX <= date.minX + 1, !name.intersects(date),
+              bottom.maxY <= reading.minY + 1, bottom.minY - body.minY <= 24,
+              !bottom.intersects(upper), !bottom.intersects(reading),
+              selection.minX - body.minX <= 24, body.maxY - selection.maxY <= 24 else {
+            throw problem("A project card needs a readable project/date pair on one bottom row, with selection at its upper-left: card=\(body), controls=\(upper), content=\(reading), footer=\(bottom), project=\(name), date=\(date), select=\(selection)")
+        }
+        var targets: [(String, CGRect)] = [("Select", selection), ("Shelf", frame(pin)), ("More", frame(more))]
+        for id in actionIDs {
+            let target = frame(try await require(id, in: card))
+            guard target.width >= 24, target.height >= 24 else {
+                throw problem("A compact top action must retain an operable target: \(id), \(target)")
+            }
+            targets.append((id, target))
+        }
+        if let titleID {
+            let title = frame(try await require(titleID, in: card))
+            guard title.width >= 60, title.height >= 24 else {
+                throw problem("A card's top title must retain readable space: \(titleID), \(title)")
+            }
+            targets.append((titleID, title))
+        }
+        for (index, target) in targets.enumerated() {
+            guard body.insetBy(dx: -1, dy: -1).contains(target.1), !target.1.intersects(bottom),
+                  !targets.prefix(index).contains(where: { $0.1.intersects(target.1) }) else {
+                throw problem("Card controls and title must occupy separate rectangles inside the card, above its metadata: \(targets)")
+            }
+            if contentBelowControls {
+                guard target.1.minY >= reading.maxY - 1, !target.1.intersects(reading) else {
+                    throw problem("Card title and actions must be above the saved content: \(target), preview=\(reading)")
+                }
+            }
+        }
+        if contentBelowControls {
+            guard upper.minY >= reading.maxY - 1, !upper.intersects(reading),
+                  upper.minY - reading.maxY <= 20 else {
+                throw problem("The top controls must lead directly into the saved content without an empty intermediate row: controls=\(upper), preview=\(reading)")
+            }
+        }
+    }
+
     static func requireReader() async throws -> NSWindow {
         for _ in 0..<40 {
             if let window = NSApp.windows.first(where: {
@@ -1411,6 +1805,46 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         throw problem("The task reader action must be visible after scrolling through the saved preview: target=\(frame(target)), viewport=\(viewport)")
     }
 
+    /// Exercise the process-local drag router's real eligibility predicate at
+    /// the actual rendered controls. AXPress alone cannot reveal a reader
+    /// button accidentally left inside an overlapping media drag source.
+    static func checkReaderDragExclusion(reader: NSObject, preview: NSObject, in host: NSView) throws {
+        guard let window = host.window else { throw problem("Reader drag geometry needs its own fixture window") }
+        var sources: [NativeContentDragView] = []
+        func visit(_ view: NSView) {
+            if let source = view as? NativeContentDragView, source.window === window,
+               source.isRegisteredForContentDrag, !source.isHiddenOrHasHiddenAncestor {
+                sources.append(source)
+            }
+            view.subviews.forEach(visit)
+        }
+        visit(host)
+        func down(at screenPoint: CGPoint) throws -> NSEvent {
+            guard let event = NSEvent.mouseEvent(with: .leftMouseDown,
+                location: window.convertPoint(fromScreen: screenPoint), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else {
+                throw problem("Cannot create an own-window press for reader drag verification")
+            }
+            return event
+        }
+        let media = frame(preview)
+        let mediaPress = try down(at: CGPoint(x: media.midX, y: media.midY))
+        guard sources.contains(where: { $0.acceptsContentDrag(mediaPress) }) else {
+            throw problem("The saved media must retain a registered native drag target outside its reader button")
+        }
+        let control = frame(reader).insetBy(dx: 2, dy: 2)
+        let samples = [CGPoint(x: control.midX, y: control.midY),
+                       CGPoint(x: control.minX, y: control.minY), CGPoint(x: control.maxX, y: control.minY),
+                       CGPoint(x: control.minX, y: control.maxY), CGPoint(x: control.maxX, y: control.maxY)]
+        for point in samples {
+            let readerPress = try down(at: point)
+            guard !sources.contains(where: { $0.acceptsContentDrag(readerPress) }) else {
+                throw problem("The full-screen reader's own target must be excluded from every mounted native drag surface: reader=\(frame(reader)), media=\(media), point=\(point)")
+            }
+        }
+    }
+
     static func checkMediaLobby(state: AppState, theme: ThemeSettings, image: Capture, unsupported: Capture,
                                 size: NSSize, out: URL) async throws {
         state.openLibrary(); state.navigateWorkspaceMode(.collection)
@@ -1436,9 +1870,14 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         try checkHeaderGeometry(card: card, select: select, pin: pin, more: more, preview: preview)
         guard frame(preview).width >= frame(card).width * 0.75, frame(ready).height >= 100,
               frame(preview).insetBy(dx: -2, dy: -2).contains(frame(ready)),
-              !frame(preview).intersects(frame(fullScreen)), frame(fullScreen).maxY <= frame(preview).minY + 1,
+              frame(fullScreen).width >= 30, frame(fullScreen).height >= 30,
+              frame(preview).insetBy(dx: -1, dy: -1).contains(frame(fullScreen)),
+              frame(fullScreen).minX >= frame(preview).midX,
+              frame(fullScreen).maxY <= frame(preview).midY,
+              !frame(fullScreen).intersects(frame(select)), !frame(fullScreen).intersects(frame(pin)),
+              !frame(fullScreen).intersects(frame(more)),
               axNodes(host)["project-details-" + id] == nil else {
-            throw problem("An image lobby card must lead with its actual saved image, without a redundant filename/body block")
+            throw problem("An image lobby card must retain its saved image and separate lower-right reader target, without an extra filename/body block or empty reader row: preview=\(frame(preview)), reader=\(frame(fullScreen))")
         }
         if !image.hasCustomTitle {
             guard axNodes(host)["capture-card-title-" + image.id.uuidString] == nil,
@@ -1451,6 +1890,10 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         guard label(authoredTitle) == "Open Cover color study" else {
             throw problem("The actual title control must preserve the authored caption title")
         }
+        try await checkBoardCardGeometry(capture: image,
+            card: try await require("project-card-" + id, in: host), contentID: "project-preview-" + id,
+            titleID: "capture-open-title-" + image.id.uuidString,
+            actionIDs: ["capture-original-folder-" + image.id.uuidString])
         guard press(try await require("project-select-" + id, in: host)) else { throw problem("Lobby selection was not actionable") }
         try await settle(host)
         guard value(try await require("project-select-" + id, in: host)) == "Selected", state.route == .library,
@@ -1480,7 +1923,14 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         try png.write(to: out.appendingPathComponent("orbit-project-image-\(Int(size.width)).png"), options: .atomic)
 
         let workspaceFrame = window.frame, zoom = state.workspaceZoom.factor
-        guard press(try await require("project-preview-full-screen-" + id, in: host)) else {
+        let readerControl = try await require("project-preview-full-screen-" + id, in: host)
+        try checkReaderDragExclusion(reader: readerControl,
+            preview: try await require("project-preview-" + id, in: host), in: host)
+        if size.width == 400 {
+            // Dispatch only to this fixture's window; cover the physical mouse
+            // route as well as the wide fixture's existing accessibility action.
+            try await click(readerControl, window: window, queued: true)
+        } else if !press(readerControl) {
             throw problem("The image lobby's independent full-screen control was not actionable")
         }
         let reader = try await requireReader()
@@ -1532,7 +1982,16 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         state.filter = .files
         let fileID = "capture:" + unsupported.id.uuidString
         let fallback = try await require("project-preview-" + fileID, in: host)
-        _ = try await require("card-filename-" + unsupported.id.uuidString, in: host)
+        let titleID = "project-lobby-title-" + unsupported.id.uuidString
+        let title = try await require(titleID, in: host)
+        let names = titleText(in: host, matching: title)
+        guard names.contains("Printer cutting path.dabinfixture") else {
+            throw problem("Unsupported file's lobby heading must expose its saved filename; title frame=\(frame(title)), text=\(names.sorted())")
+        }
+        _ = try await require("card-media-unavailable-" + unsupported.id.uuidString, in: fallback)
+        try await checkBoardCardGeometry(capture: unsupported,
+            card: try await require("project-card-" + fileID, in: host), contentID: "project-preview-" + fileID,
+            titleID: titleID, actionIDs: ["capture-original-folder-" + unsupported.id.uuidString])
         guard unsupported.kind == .file, unsupported.originalFilename == "Printer cutting path.dabinfixture",
               frame(fallback).height >= 32,
               axNodes(host)["project-preview-full-screen-" + fileID] == nil,

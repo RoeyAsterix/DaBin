@@ -168,8 +168,9 @@ private final class WalkthroughRenderTests: NSObject, NSApplicationDelegate {
         try await Task.sleep(for: .milliseconds(80))
         try await board(state, "19-daily-completed")
         guard pdf.isCompleted else { throw Failure(message: "Task completion did not save") }
-        state.showSettings()
+        state.showSettings(.capture)
         try await board(state, "20-settings-auto-off")
+        state.showSettings(.storage)
         try await board(state, "21-settings-local", scrollY: 455)
         state.openDaily()
         state.selectTimelineMode(.weekly)
@@ -224,7 +225,7 @@ private final class WalkthroughRenderTests: NSObject, NSApplicationDelegate {
                          "dailyTask": ["completion": [704, 298]],
                          "comment": ["editor": [260, 414], "save": [693, 535]],
                          "weekly": ["daily": [228, 22], "search": [330, 56], "export": [390, 56]],
-                         "settings": ["autoCaptureOff": [128, 240], "localArchiveText": [350, 240]]],
+                         "settings": ["autoCaptureOff": [128, 408], "localArchiveText": [350, 343]]],
             "screenshots": records
         ]
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])

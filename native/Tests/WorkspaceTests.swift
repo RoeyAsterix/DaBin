@@ -106,6 +106,85 @@ private enum ZIPPortabilityFixture {
 }
 
 @main struct WorkspaceTests {
+    @MainActor private static func exactDateFiltering(_ root: URL) throws -> Int {
+        var checks = 0
+        func expect(_ condition: Bool, _ message: String) throws {
+            checks += 1
+            if !condition { throw NSError(domain: "WorkspaceTests", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: message]) }
+        }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = WorkspaceStore(root: root)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        func date(_ day: String) -> Date { ProjectDateSelection.date(for: day, calendar: calendar)! }
+        let days = ["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"]
+        let captures = days.map { day -> Capture in
+            let capture = Capture(capturedAt: date(day), timeZone: calendar.timeZone, kind: .text,
+                                  originalText: "Client fixture " + day, title: day)
+            capture.projectName = "Client calendar"
+            return capture
+        }
+        // Both end days survive a reversed selection, a month boundary and DST.
+        let range = ProjectDateSelection(start: date(days[3]), end: date(days[1]), calendar: calendar)
+        workspace.selectDates(range)
+        let expected = Set(captures[1...3].map(\.id))
+        try expect(workspace.hasDateFilter && workspace.selectedDateRange == range
+            && workspace.dateFilter == .anytime, "An exact range replaces the relative date preset")
+        try expect(Set(WorkspaceQuery.items(captures, workspace: workspace, project: "Client calendar",
+            filter: .all, query: "").map(\.id)) == expected,
+            "Workspace results include both range endpoints and exclude neighboring civil days across DST")
+        try expect(Set(ExplorerQuery.items(captures, workspace: workspace, project: "Client calendar",
+            filter: .all, pinnedOnly: false).map(\.id)) == expected,
+            "Explorer and workspace apply the same exact range")
+        workspace.mode = .shelf
+        try workspace.setOnShelf(captures.map(\.id), included: true)
+        try expect(Set(WorkspaceQuery.items(captures, workspace: workspace, project: "Client calendar",
+            filter: .all, query: "").map(\.id)) == expected,
+            "Filtered Shelf contents supplied to export contain only the shown range")
+        try expect(!workspace.dateFilterTitle.isEmpty && workspace.dateFilterKey == range.cacheKey,
+                   "Filter labels and viewport identity represent the exact dates")
+        let before = workspace.snapshot
+        workspace.failureInjector = { throw CaptureStoreError.injectedInterruption }
+        workspace.dateFilter = .today
+        try expect(workspace.snapshot == before && workspace.selectedDateRange == range && workspace.error != nil,
+                   "A failed preset write does not discard the active exact range")
+        workspace.failureInjector = nil
+        workspace.dateFilter = .today
+        try expect(workspace.selectedDateRange == nil && workspace.dateFilter == .today
+            && workspace.includesDate(days[2], now: date(days[2]), calendar: calendar)
+            && !workspace.includesDate(days[1], now: date(days[2]), calendar: calendar),
+            "A preset clears the prior exact range and applies its own civil-day scope")
+        workspace.failureInjector = { throw CaptureStoreError.injectedInterruption }
+        workspace.selectDates(range)
+        try expect(workspace.selectedDateRange == nil && workspace.dateFilter == .today,
+                   "An exact-range save failure keeps the existing relative preset")
+        workspace.failureInjector = nil
+        workspace.selectDates(range)
+        let reopened = WorkspaceStore(root: root)
+        try expect(reopened.selectedDateRange == nil && reopened.dateFilter == .anytime,
+                   "Session-only dates do not require a workspace migration or restore a stale relative preset")
+        var destination = NavigationWorkspacePresentation()
+        destination.mode = .collection
+        destination.selectedDateRange = ProjectDateSelection(date: date(days[4]), mode: .day, calendar: calendar)
+        workspace.failureInjector = { throw CaptureStoreError.injectedInterruption }
+        do {
+            try workspace.restoreNavigationScope(project: nil, presentation: destination)
+            try expect(false, "Injected date history restoration must fail")
+        } catch CaptureStoreError.injectedInterruption { }
+        try expect(workspace.selectedDateRange == range && workspace.mode == .shelf,
+                   "Failed history restoration publishes neither the new mode nor its exact date")
+        workspace.failureInjector = nil
+        try workspace.restoreNavigationScope(project: nil, presentation: destination)
+        try expect(workspace.selectedDateRange == destination.selectedDateRange && workspace.mode == .collection,
+                   "Successful history restoration restores the exact date with its destination")
+        workspace.dateFilter = .anytime
+        try expect(!workspace.hasDateFilter && workspace.selectedDateRange == nil
+            && WorkspaceQuery.items(captures, workspace: workspace, project: nil, filter: .all, query: "").count == 5,
+            "Any date clears the range even when the saved preset already is Any date")
+        return checks
+    }
+
     @MainActor private static func projectScopePersistence(_ root: URL) throws -> Int {
         var checks = 0
         func expect(_ condition: Bool, _ message: String) throws {
@@ -274,6 +353,7 @@ private enum ZIPPortabilityFixture {
         let root = files.temporaryDirectory.appendingPathComponent("DaBin-WorkspaceTests-\(UUID())")
         defer { try? files.removeItem(at: root) }
         checks += try projectScopePersistence(root.appendingPathComponent("scope-transactions"))
+        checks += try exactDateFiltering(root.appendingPathComponent("exact-date-filters"))
         checks += try scratchpadRemovalPersistence(root.appendingPathComponent("note-recovery"))
         let store = try CaptureStore(root: root.appendingPathComponent("archive"))
         let workspace = WorkspaceStore(root: store.root)

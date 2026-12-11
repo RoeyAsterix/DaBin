@@ -83,7 +83,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .today:
             return "Choose Add reminder on the task and pick Wednesday at 10. When I bring out the clock, click me or the clock to open the task."
         case .voice:
-            return "Choose Voice recording under + to record Mac audio and an optional mic. A red ear means audio is recording. Stop & save, then choose Transcribe in English. The model runs on your Mac after its first download."
+            return "Choose Meeting assistant under +. Record Mac audio and your mic, then add notes or links as you go. Stop to save the meeting in Captions. Review the local recap and turn follow-ups into tasks."
         case .projects:
             return "File the reference in Print studio. Pin the card to keep it on your Shelf. For repeated saves, give the project a shortcut in Manage projects."
         case .remarkable:
@@ -95,7 +95,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .day:
             return "Open Captions and choose Day. Pick Tuesday on the calendar to see what you dropped or copied, with each item’s original time."
         case .week:
-            return "Choose Week to see your captions by day. Filter to \(style == .orbit ? "Images" : "Media") to find Tuesday’s screenshot."
+            return "Choose Week to see your captions by day. Filter to \(style.usesOrbitBehavior ? "Images" : "Media") to find Tuesday’s screenshot."
         case .appearance:
             if style == .bubble {
                 return "Open Settings and choose Appearance. Expand DaBin and Bubble’s submenus can open side by side. Choose Use current size as default to keep this width and height."

@@ -184,28 +184,26 @@ extension EnvironmentValues {
 }
 
 enum Palette {
-    static let background = adaptive(light: 0xFDFCFE, dark: 0x1D1C21)
-    static let bubbleBackdrop = adaptive(light: 0xF1EFF5, dark: 0x211F2A)
-    static let bubbleBackdropHighlight = adaptive(light: 0xFCFAFE, dark: 0x302C3B)
-    static let bubbleField = adaptive(light: 0xFFFEFF, dark: 0x302D3A)
-    static let bubbleEdge = adaptive(light: 0xD6D1DF, dark: 0x4C4658)
-    static let bubbleTab = adaptive(light: 0x453858, dark: 0xE0D7F0)
-    static let bubbleTabLabel = adaptive(light: 0xFFFFFF, dark: 0x292132)
-    static let surface = adaptive(light: 0xFFFFFF, dark: 0x252328)
-    static let foreground = adaptive(light: 0x2B2731, dark: 0xEBEAED)
-    static let muted = adaptive(light: 0x615A69, dark: 0xA9A6AE)
-    static let line = adaptive(light: 0xE3E0E6, dark: 0x3C3940)
-    static let soft = adaptive(light: 0xF3F1F5, dark: 0x2D2A30)
-    static let task = adaptive(light: 0xB43D45, dark: 0xF28D99)
-    static let completed = adaptive(light: 0x287447, dark: 0x7CCD99)
+    static let background = adaptive(light: 0xFDFCFE, dark: 0x1D1C21, devLight: 0xFFFFFF, devDark: 0x0D1117)
+    static let bubbleBackdrop = adaptive(light: 0xF1EFF5, dark: 0x211F2A, devLight: 0xF6F8FA, devDark: 0x0D1117)
+    static let bubbleBackdropHighlight = adaptive(light: 0xFCFAFE, dark: 0x302C3B, devLight: 0xFFFFFF, devDark: 0x151B23)
+    static let bubbleField = adaptive(light: 0xFFFEFF, dark: 0x302D3A, devLight: 0xFFFFFF, devDark: 0x0D1117)
+    static let bubbleEdge = adaptive(light: 0xD6D1DF, dark: 0x4C4658, devLight: 0xD1D9E0, devDark: 0x3D444D)
+    static let bubbleTab = adaptive(light: 0x453858, dark: 0xE0D7F0, devLight: 0x24292F, devDark: 0xF0F6FC)
+    static let bubbleTabLabel = adaptive(light: 0xFFFFFF, dark: 0x292132, devLight: 0xFFFFFF, devDark: 0x0D1117)
+    static let surface = adaptive(light: 0xFFFFFF, dark: 0x252328, devLight: 0xFFFFFF, devDark: 0x151B23)
+    static let foreground = adaptive(light: 0x2B2731, dark: 0xEBEAED, devLight: 0x1F2328, devDark: 0xF0F6FC)
+    static let muted = adaptive(light: 0x615A69, dark: 0xA9A6AE, devLight: 0x59636E, devDark: 0xB7BDC8)
+    static let line = adaptive(light: 0xE3E0E6, dark: 0x3C3940, devLight: 0xD1D9E0, devDark: 0x3D444D)
+    static let soft = adaptive(light: 0xF3F1F5, dark: 0x2D2A30, devLight: 0xF6F8FA, devDark: 0x212830)
+    static let task = adaptive(light: 0xB43D45, dark: 0xF28D99, devLight: 0xA40E26, devDark: 0xFF7B72)
+    static let completed = adaptive(light: 0x287447, dark: 0x7CCD99, devLight: 0x116329, devDark: 0x56D364)
 
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: Double((value >> 16) & 255) / 255,
-                           green: Double((value >> 8) & 255) / 255,
-                           blue: Double(value & 255) / 255, alpha: 1)
-        })
+    static let devLink = Color(WorkspacePaletteInk(light: 0x0969DA, dark: 0x58A6FF))
+    static let devTabIndicator = Color(WorkspacePaletteInk(light: 0xCF572F, dark: 0xF78166))
+
+    private static func adaptive(light: UInt32, dark: UInt32, devLight: UInt32, devDark: UInt32) -> Color {
+        Color(WorkspacePaletteInk(light: light, dark: dark, devLight: devLight, devDark: devDark))
     }
 }
 

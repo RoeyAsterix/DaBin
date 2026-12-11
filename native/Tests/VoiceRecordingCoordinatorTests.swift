@@ -4,7 +4,7 @@ import Foundation
 
 /// Actual recovery -> recorder publication -> journalled archive import, using
 /// only synthetic PCM in an owned temporary archive. No audio devices,
-/// playback, model helper, user defaults, GUI, network or personal archive.
+/// playback, model helper, personal preferences, GUI, network or personal archive.
 /// The rejected setup probe fails before any device or permission request.
 @main @MainActor struct VoiceRecordingCoordinatorTests {
     private static var checks = 0
@@ -29,8 +29,12 @@ import Foundation
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try await recoveryAndSubscriberRace(root.appendingPathComponent("Normal"))
+        try await permissionRecovery(root.appendingPathComponent("Access"))
+        try await micOnlyRecovery(root.appendingPathComponent("MicOnly"))
         try await preparationIdentityBeforeDevices(root.appendingPathComponent("PreparationIdentity"))
+        try await remembersRecordingChoices(root.appendingPathComponent("Preferences"))
         try await interruptedSaveAndRetry(root.appendingPathComponent("Retry"))
+        try await commentDurability(root.appendingPathComponent("Comments"))
         try await liveTimestampReplay(root.appendingPathComponent("LiveReplay"))
         try await taskAndProjectDestinations(root.appendingPathComponent("Projects"))
         try emptySetupCleanup(root.appendingPathComponent("EmptySetups"))
@@ -49,12 +53,13 @@ import Foundation
 
     private static func fixture(_ store: CaptureStore, title: String = "Fictional client review",
                                 project: String? = "Acorn redesign", parent: Capture? = nil,
-                                microphone: Bool = true) async throws -> Fixture {
+                                microphone: Bool = true, system: Bool = true) async throws -> Fixture {
         let pending = VoicePendingArchive(archiveRoot: store.root)
         var receipt = try pending.create(title: title, project: project,
-            parentTaskID: parent?.id, includeMicrophone: microphone)
+            parentTaskID: parent?.id, includeMicrophone: microphone, includeSystemAudio: system)
         var configuration = VoiceAudioRecordingConfiguration()
         configuration.captureMicrophone = microphone
+        configuration.captureSystemAudio = system
         let writer = try VoiceAudioFileWriter(parent: pending.directory(for: receipt.id), configuration: configuration)
         let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 12_000)!
@@ -64,7 +69,7 @@ import Foundation
         }
         let clock = VoiceAudioFileWriter.hostTime
         writer.begin(at: clock)
-        writer.append(buffer, source: .system, hostTime: clock)
+        if system { writer.append(buffer, source: .system, hostTime: clock) }
         if microphone { writer.append(buffer, source: .microphone, hostTime: clock) }
         writer.pause(at: clock + 0.25)
         let tracks = try await writer.finish(interruption: "Synthetic recording interruption")
@@ -161,6 +166,64 @@ import Foundation
         try expect(secondCapture.voiceMetadata?.sources == [.macAudio], "Microphone-off metadata stays off after another recovery")
     }
 
+    private actor SyntheticInput: VoiceSystemAudioInput {
+        func start() {}
+        func pause() {}
+        func close() {}
+    }
+
+    private static func commentDurability(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        var writer: VoiceAudioFileWriter?
+        let recorder = VoiceAudioRecorder(microphoneAccess: { fatalError("No devices in QA") },
+            systemRoute: { _ in .audioTap }, makeSystemInput: { writer = $0; return SyntheticInput() })
+        let session = VoiceRecordingCoordinator(store: store, transcription: coordinator(store).transcription, recorder: recorder)
+        session.prepare(project: "Budget")
+        session.selectSources(system: true, microphone: false)
+        session.transcribeAfterSaving = false
+        await session.start()
+        guard let writer else { throw CocoaError(.coderValueNotFound) }
+        let buffer = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!,
+                                      frameCapacity: 4_800)!
+        buffer.frameLength = buffer.frameCapacity
+        buffer.floatChannelData![0].initialize(repeating: 0, count: 4_800)
+        writer.append(buffer, source: .system, hostTime: VoiceAudioFileWriter.hostTime)
+        let draft = session.commentDraft
+        draft.update("  \n", at: recorder.commentTime)
+        try expect(draft.seconds == nil && !session.saveComment(), "Whitespace never starts or saves a timestamp")
+        draft.update("First", at: recorder.commentTime)
+        let first = draft.seconds
+        draft.update("First point", at: 99)
+        try expect(draft.seconds == first && session.saveComment() && !session.saveComment(),
+                   "Comment submission is idempotent and typing holds the original audio offset")
+        draft.update("Second point", at: recorder.commentTime)
+        let second = draft.seconds
+        writer.append(buffer, source: .system, hostTime: VoiceAudioFileWriter.hostTime)
+        writer.fail(VoiceAudioRecorderError.systemDevice)
+        let deadline = Date().addingTimeInterval(5)
+        while session.savedCaptureID == nil && Date() < deadline { try await Task.sleep(for: .milliseconds(15)) }
+        try await settle(session)
+        let saved = try CaptureStore(root: root).captures.first?.voiceMetadata
+        try expect(saved?.interruptionReason != nil && saved?.meeting?.notes.map(\.text) == ["First point", "Second point"]
+                   && saved?.meeting?.notes.last?.seconds == second, "An interrupted session retains the last unfinished valid draft")
+
+        let pending = VoicePendingArchive(archiveRoot: root)
+        var receipt = try await fixture(store).receipt
+        let comment = MeetingNote(text: "ביקורת תקציב", seconds: 0.1)
+        receipt.memoComments = [comment]
+        try pending.save(receipt)
+        guard let recovered = try pending.discover().first else { throw CocoaError(.coderValueNotFound) }
+        let replay = coordinator(store)
+        await replay.recover(recovered)
+        try await settle(replay)
+        let restored = replay.savedCaptureID.flatMap { store.currentCapture(id: $0) }
+        try expect(restored?.voiceMetadata?.memoComments == [comment]
+                   && restored?.indexedText.trimmingCharacters(in: .whitespacesAndNewlines) == comment.text
+                   && restored?.voiceMetadata?.meeting == nil, "A memo recovered after restart keeps searchable timestamped comments")
+        try expect(!MeetingNote.validList([comment, comment]) && !MeetingNote.validList(
+            (0..<33).map { MeetingNote(text: "Note \($0)", seconds: 0.1) }), "Duplicate IDs and over-limit lists are rejected")
+    }
+
     private static func interruptedSaveAndRetry(_ root: URL) async throws {
         let store = try CaptureStore(root: root)
         let pending = VoicePendingArchive(archiveRoot: store.root)
@@ -237,6 +300,76 @@ import Foundation
         value.prepare(project: nil)
         try expect(value.currentSessionID == nil,
                    "Explicitly preparing another recording releases the completed or rejected owner identity")
+    }
+
+    private static func permissionRecovery(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let recorder = VoiceAudioRecorder(microphoneAccess: { false }, systemRoute: { _ in .audioTap },
+            makeSystemInput: { _ in throw VoiceAudioRecorderError.systemPermission })
+        let controller = VoiceRecordingCoordinator(store: store, transcription: VoiceTranscriptionController(store: store),
+                                                   recorder: recorder)
+        controller.prepare(project: "Demo")
+        await controller.start()
+        try expect(controller.accessIssue == .microphone && !controller.hasActiveSession,
+                   "Denied microphone explains the correct privacy control")
+        controller.selectSources(system: true, microphone: false)
+        try expect(controller.errorMessage == nil && controller.inputSummary == "Mac audio",
+                   "A user can explicitly switch to Mac-only and retry")
+        await controller.start()
+        try expect(controller.accessIssue == .system && !controller.hasActiveSession && recorder.recoverableDirectoryURL == nil,
+                   "Mac audio denial returns to setup instead of showing a phantom pending recording")
+        controller.selectSources(system: false, microphone: true)
+        controller.selectSources(system: false, microphone: false)
+        try expect(controller.inputSummary == "Microphone" && controller.accessIssue == nil,
+                   "Mic-only remains selected if asked to disable the last input")
+        try expect(try FileManager.default.contentsOfDirectory(atPath: VoicePendingArchive(archiveRoot: store.root).root.path).isEmpty
+                   && store.captures.isEmpty, "Permission changes leave no orphaned setup or caption")
+    }
+
+    private static func micOnlyRecovery(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let sample = try await fixture(store, system: false)
+        let controller = coordinator(store)
+        controller.refreshRecovery()
+        guard let receipt = controller.recoverableSessions.first, receipt.id == sample.receipt.id else {
+            throw VoiceAudioRecorderError.noAudio
+        }
+        await controller.recover(receipt)
+        try await settle(controller)
+        try expect(controller.savedCaptureID != nil && store.captures.first?.voiceMetadata?.sources == [.microphone],
+                   "Recovered microphone-only clips never claim to contain Mac audio")
+        var legacy = receipt
+        legacy.includeSystemAudio = nil
+        let bytes = try JSONEncoder().encode(legacy)
+        let read = try JSONDecoder().decode(VoicePendingSession.self, from: bytes)
+        try expect(read.includeSystemAudio == nil, "Older receipts without source flags remain readable")
+    }
+
+    private static func remembersRecordingChoices(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let obstruction = root.appendingPathComponent("VoicePending")
+        try Data("Reject setup before requesting devices".utf8).write(to: obstruction)
+        let suite = "DaBinVoiceOptionsQA." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw CocoaError(.fileReadUnknown) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transcription = VoiceTranscriptionController(store: store)
+        let recording = VoiceRecordingCoordinator(store: store, transcription: transcription, defaults: defaults)
+        recording.meetingLanguage = .hebrew
+        recording.includeMicrophone = false
+        recording.automaticallyRecap = false
+        recording.transcribeAfterSaving = false
+        recording.title = "Private title stays with this session"
+        await recording.start()
+        try expect(recording.errorMessage != nil, "The options test never opens recording devices")
+        let reopened = VoiceRecordingCoordinator(store: store, transcription: transcription, defaults: defaults)
+        reopened.prepare(project: "Fictional project")
+        try expect(!reopened.includeMicrophone && !reopened.automaticallyRecap && !reopened.transcribeAfterSaving,
+                   "Audio and recap choices carry into the next app session")
+        if #available(macOS 26, *) {
+            try expect(reopened.meetingLanguage == .hebrew, "The selected language carries into the next session")
+        }
+        try expect(reopened.makeMeeting && reopened.title.isEmpty && reopened.projectName == "Fictional project",
+                   "New meetings use the active project and do not carry forward a previous title")
     }
 
     private static func taskAndProjectDestinations(_ root: URL) async throws {

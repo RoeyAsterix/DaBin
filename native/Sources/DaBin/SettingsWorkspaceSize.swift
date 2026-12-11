@@ -25,14 +25,14 @@ struct SettingsWorkspaceSize: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Workspace size").font(.system(size: 20, weight: .semibold, design: .rounded))
+                Text("Workspace size").daBinFont(18, weight: .semibold, design: .rounded)
                 Spacer()
                 if savedSize != nil {
                     Button("Reset") {
                         sizing?.clearDefaultWorkspaceSize()
                         loadSize()
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .accessibilityLabel("Reset default workspace size")
                     .accessibilityIdentifier("settings-workspace-size-reset")
                 }
@@ -41,16 +41,22 @@ struct SettingsWorkspaceSize: View {
                 dimensionField("Width", value: $width)
                 dimensionField("Height", value: $height)
             }
+            if requestedSize == nil {
+                Text("Enter whole numbers greater than zero for width and height.")
+                    .daBinFont(12).foregroundStyle(Palette.task)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-workspace-size-validation")
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { sizeActions }
                 VStack(alignment: .leading, spacing: 6) { sizeActions }
             }
             if let savedSize {
                 Text("DaBin opens at \(Int(savedSize.width.rounded())) × \(Int(savedSize.height.rounded())) pt, fitted to your display.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .daBinFont(12).foregroundStyle(Palette.muted)
             } else {
                 Text("Choose the size DaBin opens at, or resize the window and save its current size.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .daBinFont(12).foregroundStyle(Palette.muted)
             }
         }
         .onAppear { loadSize() }
@@ -59,22 +65,24 @@ struct SettingsWorkspaceSize: View {
 
     @ViewBuilder private var sizeActions: some View {
         Button("Apply size") { apply(requestedSize) }
+            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
             .disabled(requestedSize == nil)
             .accessibilityHint("Resizes the workspace and sets its opening dimensions")
             .accessibilityIdentifier("settings-workspace-size-apply")
         Button("Use current size as default") { apply(sizing?.currentWorkspaceSize) }
+            .buttonStyle(DaBinActionButtonStyle(compact: true))
             .accessibilityIdentifier("settings-workspace-size-use-current")
             .daBinTutorialAnchor(.demonstrationDestination)
     }
 
     private func dimensionField(_ title: String, value: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption)
+            Text(title).daBinFont(12)
             HStack(spacing: 4) {
-                TextField(title, text: value).textFieldStyle(.roundedBorder)
+                TextField(title, text: value).textFieldStyle(.roundedBorder).daBinFont(14)
                     .accessibilityLabel("\(title) in points")
                     .accessibilityIdentifier("settings-workspace-size-\(title.lowercased())")
-                Text("pt").font(.caption).foregroundStyle(Palette.muted)
+                Text("pt").daBinFont(12).foregroundStyle(Palette.muted)
             }
         }
     }

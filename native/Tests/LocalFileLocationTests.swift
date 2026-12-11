@@ -215,6 +215,9 @@ import SwiftUI
                 NSApp.postEvent(escape, atStart: true)
             }
         }
+        func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
+        }
         func nativeMore(_ target: LocalFolderAX, host: NSView, window: NSWindow, requiredTitle: String? = nil) async throws -> NSMenu {
             let tracking = MenuTracking(window: window)
             let center = NotificationCenter.default
@@ -252,9 +255,9 @@ import SwiftUI
             }
             await settle(host)
             guard let menu = tracking.menus.first(where: { menu in
-                if let requiredTitle { return menu.items.contains { $0.title == requiredTitle } }
-                return menu.items.contains { $0.title == "Saved folder" || $0.title == "Show saved folder" }
-                    && menu.items.contains { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
+                if let requiredTitle { return menuItems(menu).contains { $0.title == requiredTitle } }
+                return menuItems(menu).contains { $0.title == "Saved folder" || $0.title == "Show saved folder" }
+                    && menuItems(menu).contains { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
             }) else { throw failure("More's visible label must materialize its requested native menu") }
             try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
                        "More menu tracking finishes before invoking the saved-folder item")
@@ -405,15 +408,16 @@ import SwiftUI
             try expect(more.frame.height >= 32 && detail.window.frame.contains(more.frame) && more.press(),
                        "The visible Bubble More has a full-size accessible target")
             _ = try await find(detail.hosting, id: "bubble-action-menu")
+            try await press(detail.hosting, id: "capture-menu-files-" + imported.id.uuidString)
             let folder = try await find(detail.hosting, id: "detail-action-folder")
             try expect(folder.label == "Show saved folder" && folder.press(),
                        "The Bubble saved-folder option exposes its name and invokes its action")
         } else {
             let menu = try await nativeMore(more, host: detail.hosting, window: detail.window)
-            guard let savedFolder = menu.items.first(where: {
+            guard let savedFolder = menuItems(menu).first(where: {
                       LocalFolderAX(object: $0).identifier == "detail-action-folder"
                           || $0.identifier?.rawValue == "detail-action-folder"
-                  }) else { throw failure("Detail More must expose its real native saved-folder menu action") }
+                  }), let owner = savedFolder.menu else { throw failure("Detail More must expose its real native saved-folder menu action") }
             // macOS 27 exposes the visible caption as AXLabel and the explicit
             // accessible name as AXTitle on this same native menu item.
             let folderAX = LocalFolderAX(object: savedFolder)
@@ -426,7 +430,7 @@ import SwiftUI
                        + "action=\(String(describing: savedFolder.action)), target=\(String(describing: savedFolder.target)); AX={\(LocalFolderAX(object: savedFolder).diagnostic)}")
             // Dispatch SwiftUI's actual NSMenuItem action, rather than calling the
             // AppState method directly or invoking Finder outside the opener spy.
-            menu.performActionForItem(at: menu.index(of: savedFolder))
+            owner.performActionForItem(at: owner.index(of: savedFolder))
         }
         await settle(detail.hosting)
         try expect(opened.count == detailOpens + 1 && opened.last == currentParent,
@@ -471,22 +475,20 @@ import SwiftUI
             if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
                 try expect(trigger.press(), "More opens Bubble options in \(family)")
                 _ = try await find(actions.hosting, id: "bubble-action-menu")
-                if family == "shared capture" {
-                    try await press(actions.hosting, label: "More actions")
-                }
+                try await press(actions.hosting, id: "capture-menu-organize-" + unfiled.id.uuidString)
                 let item = try await find(actions.hosting, id: "capture-return-to-inbox-" + unfiled.id.uuidString)
                 try expect(item.label == "Return to Captions" && item.press(),
                            "Bubble Return to Captions is actionable in \(family)")
             } else {
                 let native = try await nativeMore(trigger, host: actions.hosting, window: actions.window, requiredTitle: "Return to Captions")
-                guard let item = native.items.first(where: { $0.title == "Return to Captions" }) else {
+                guard let item = menuItems(native).first(where: { $0.title == "Return to Captions" }), let owner = item.menu else {
                     throw failure("Production menu lost Return to Captions")
                 }
                 let expectedReturnID = "capture-return-to-inbox-\(unfiled.id.uuidString)"
                 try expect((item.identifier?.rawValue == expectedReturnID || LocalFolderAX(object: item).identifier == expectedReturnID)
                     && item.isEnabled && !item.isHidden && item.action != nil,
                            "Return to Captions has its stable capture identity and reachable native action in \(family): nativeID=\(item.identifier?.rawValue ?? "none") enabled=\(item.isEnabled) hidden=\(item.isHidden) action=\(String(describing: item.action)) \(LocalFolderAX(object: item).diagnostic)")
-                native.performActionForItem(at: native.index(of: item))
+                owner.performActionForItem(at: owner.index(of: item))
             }
             await settle(actions.hosting)
             try expect(state.route == .inbox && state.filter == .all && !state.workspace.processedInboxIDs.contains(unfiled.id),

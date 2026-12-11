@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A compact wordmark and robot-bin drawn as native vectors, with no image asset or backdrop.
+/// Compact wordmarks for the board header and Appearance previews.
 struct DaBinLogo: View {
     enum Variant {
         case standard
@@ -18,9 +18,6 @@ struct DaBinLogo: View {
 
     private var isDark: Bool { colorScheme == .dark }
     private var scale: CGFloat { variant == .compact ? 0.75 : 1 }
-    private var ink: Color {
-        isDark ? Color(red: 0.92, green: 0.91, blue: 0.95) : Color(red: 0.22, green: 0.18, blue: 0.27)
-    }
 
     private func scaled(_ value: CGFloat) -> CGFloat { value * scale }
     private func pixelAlignedStroke(_ value: CGFloat) -> CGFloat {
@@ -28,11 +25,19 @@ struct DaBinLogo: View {
         return max(1, (scaled(value) * pixelsPerPoint).rounded()) / pixelsPerPoint
     }
 
-    var body: some View {
+    var body: some View { regularLogo }
+
+    /// App branding is shared by all workspace themes.
+    static func wordmark(dark: Bool, accent: Color) -> Text {
+        let ink = ThemeSettings.color(for: dark ? "EBEAED" : "382E45")
+        return Text(verbatim: "Da").foregroundColor(ink) + Text(verbatim: "Bin").foregroundColor(accent)
+    }
+
+    private var regularLogo: some View {
         HStack(spacing: scaled(6)) {
             emblem
                 .accessibilityHidden(true)
-            (Text("Da").foregroundColor(ink) + Text("Bin").foregroundColor(accent))
+            Self.wordmark(dark: isDark, accent: accent)
                 .font(.system(size: scaled(24), weight: .bold, design: .rounded))
                 .tracking(scaled(-0.8))
         }

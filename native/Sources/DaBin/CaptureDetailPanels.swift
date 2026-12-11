@@ -14,17 +14,21 @@ struct CaptureDetailPanels: View {
     @Binding var selection: CaptureDetailSection
     var showsTabs = true
     var isActive = true
-    /// Task pages read saved replies first and reveal the composer on demand.
-    /// Other capture inspectors keep their existing panel presentation.
+    /// Inline readers show the saved conversation before its composer.
     var inlineComments = false
     var addCommentIdentifier = "detail-section-comments"
+    /// Compact capture readers keep the heading and Add comment action together.
+    var compactComments = false
+    /// Task comments are one conversation with a ready-to-write input. Other
+    /// capture readers retain their recoverable, collapsible composer.
+    var persistentCommentComposer = false
     @State private var pendingCommentDeletion: CaptureCommentEntry?
     @State private var undoCommentRemovalReceipt: CaptureCommentRemovalReceipt?
     @State private var showsCommentComposer = false
     @FocusState private var commentComposerFocused: Bool
     @State private var composerFocusRequest: UUID?
 
-    private var composerVisible: Bool { !inlineComments || showsCommentComposer }
+    private var composerVisible: Bool { persistentCommentComposer || !inlineComments || showsCommentComposer }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -81,8 +85,8 @@ struct CaptureDetailPanels: View {
             HStack(spacing: 7) {
                 Image(systemName: icon).font(.system(size: 16, weight: .medium)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    if let subtitle { Text(subtitle).font(.system(size: 10)).lineLimit(2) }
+                    Text(title).font(.system(size: zoom.fontSize(13, maximum: 15), weight: .semibold))
+                    if let subtitle { Text(subtitle).font(.system(size: zoom.fontSize(10, maximum: 12))).lineLimit(2) }
                 }
                 Spacer(minLength: 0)
             }
@@ -104,54 +108,61 @@ struct CaptureDetailPanels: View {
     private var comments: some View {
         VStack(alignment: .leading, spacing: inlineComments && workspaceStyle == .classic ? 12 : 8) {
             if inlineComments {
-                HStack(spacing: 7) {
-                    Label("Comments", systemImage: "text.bubble")
-                        .font(.system(size: 14, weight: .semibold))
-                    if capture.commentCount > 0 {
-                        Text("\(capture.commentCount)")
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
-                    }
-                    Spacer(minLength: 0)
-                }.foregroundStyle(Palette.foreground)
+                // The Extended reader's selected tab already names this conversation.
+                if !showsTabs {
+                    HStack(spacing: 7) {
+                        Label("Comments", systemImage: "text.bubble")
+                            .font(.system(size: zoom.fontSize(compactComments ? 13 : 14, maximum: 16), weight: .semibold))
+                        if capture.commentCount > 0 {
+                            Text("\(capture.commentCount)")
+                                .font(.system(size: zoom.fontSize(12, maximum: 14), weight: .medium)).foregroundStyle(Palette.muted)
+                        }
+                        Spacer(minLength: 0)
+                        if compactComments, !composerVisible { addCommentButton }
+                    }.foregroundStyle(Palette.foreground)
+                }
                 commentHistory
                 commentRemovalFeedback
             }
             if draft.comment != capture.comment {
-                Text("Recovered comment edit").font(.system(size: 12, weight: .semibold))
+                Text("Recovered comment edit").font(.system(size: zoom.fontSize(12, maximum: 14), weight: .semibold))
                 TextEditor(text: $draft.comment).frame(minHeight: 80)
                     .background(NavigationEditorRegion(target: .recoveredComment, isActive: isActive))
                     .accessibilityLabel("Recovered capture comment")
-                Text("Save changes to apply this earlier edit.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                Text("Save changes to apply this earlier edit.")
+                    .font(.system(size: zoom.fontSize(11, maximum: 13))).foregroundStyle(Palette.muted)
             }
-            // Keep the native editor mounted when closed so its text selection
-            // and Undo state survive. Hidden editors cannot own keyboard input.
+            // Keep the native editor mounted so selection and Undo survive
+            // layout changes, including a capture reader closing its composer.
             commentComposer
                 .id("task-comment-composer")
                 .frame(height: composerVisible ? nil : 0, alignment: .top)
                 .clipped().opacity(composerVisible ? 1 : 0)
                 .disabled(!composerVisible).allowsHitTesting(composerVisible)
                 .accessibilityHidden(!composerVisible)
-            if inlineComments, !composerVisible {
-                Button {
-                    requestCommentFocus()
-                } label: {
-                    Label(draft.commentComposer.isEmpty ? "Add comment" : "Continue comment", systemImage: "plus.bubble")
-                }.buttonStyle(DaBinActionButtonStyle())
-                    .accessibilityIdentifier(addCommentIdentifier)
-                    .accessibilityHint("Write a comment below the saved conversation")
-            }
+            if inlineComments, !composerVisible, !compactComments { addCommentButton }
             if !inlineComments {
                 commentRemovalFeedback
                 commentHistory
             }
-        }.padding(.vertical, inlineComments ? 8 : 0)
+        }.padding(.vertical, inlineComments ? (compactComments ? 2 : 8) : 0)
             .accessibilityElement(children: .contain).accessibilityIdentifier("capture-comment-thread")
+    }
+
+    private var addCommentButton: some View {
+        Button(action: requestCommentFocus) {
+            Label(draft.commentComposer.isEmpty ? "Add comment" : "Continue comment", systemImage: "plus.bubble")
+        }.buttonStyle(DaBinActionButtonStyle(compact: compactComments))
+            .accessibilityIdentifier(addCommentIdentifier)
+            .accessibilityHint("Write a comment below the saved conversation")
     }
 
     private var commentComposer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(draft.editingCommentID == nil ? "New comment" : "Edit comment")
-                .font(.system(size: 12, weight: .semibold))
+            if !persistentCommentComposer || draft.editingCommentID != nil {
+                Text(draft.editingCommentID == nil ? "New comment" : "Edit comment")
+                    .font(.system(size: zoom.fontSize(12, maximum: 14), weight: .semibold))
+            }
             TextEditor(text: $draft.commentComposer)
                 .focused($commentComposerFocused)
                 .task(id: composerFocusRequest) {
@@ -163,24 +174,35 @@ struct CaptureDetailPanels: View {
                     commentComposerFocused = true
                 }
                 .background(NavigationEditorRegion(target: .commentComposer, isActive: isActive && composerVisible))
-                .font(.system(size: 13)).scrollContentBackground(.hidden)
-                .padding(7).frame(minHeight: 80, maxHeight: 150)
-                .background {
-                    if workspaceStyle == .classic {
-                        RoundedRectangle(cornerRadius: 11).fill(Palette.soft)
-                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line, lineWidth: 1))
+                .font(.system(size: zoom.fontSize(14, maximum: 16))).scrollContentBackground(.hidden)
+                .padding(7).frame(minHeight: persistentCommentComposer ? 84 : 80, maxHeight: 150)
+                .overlay(alignment: .topLeading) {
+                    if persistentCommentComposer, draft.commentComposer.isEmpty {
+                        Text("Write a comment…")
+                            .font(.system(size: zoom.fontSize(14, maximum: 16))).foregroundStyle(Palette.muted)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-                .accessibilityLabel(draft.editingCommentID == nil ? "New comment" : "Edit comment text")
+                .background {
+                    if persistentCommentComposer || workspaceStyle == .classic {
+                        RoundedRectangle(cornerRadius: 11).fill(Palette.soft)
+                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(
+                                commentComposerFocused ? accent.opacity(0.75) : Palette.line, lineWidth: 1))
+                    }
+                }
+                .accessibilityLabel(draft.editingCommentID == nil ? "Write a comment" : "Edit comment text")
+                .accessibilityHint("Post with Command-Return. Unposted text is kept as a draft.")
                 .accessibilityIdentifier("capture-comment-composer")
-            HStack {
+            BuddyActionFlow(spacing: 8) {
                 if draft.editingCommentID != nil {
                     Button { draft.commentComposer = ""; draft.editingCommentID = nil } label: {
                         Text("Cancel edit")
                     }
                         .buttonStyle(DaBinActionButtonStyle())
+                        .accessibilityIdentifier("capture-cancel-comment-edit")
                 }
-                if inlineComments {
+                if inlineComments, !persistentCommentComposer {
                     Button {
                         commentComposerFocused = false
                         showsCommentComposer = false
@@ -191,9 +213,8 @@ struct CaptureDetailPanels: View {
                         .accessibilityIdentifier("capture-close-comment-composer")
                         .buddyHelp("Close the editor and keep your draft")
                 }
-                Spacer()
                 Button {
-                    if state.postDetailComment(capture, draft: draft), inlineComments {
+                    if state.postDetailComment(capture, draft: draft), inlineComments, !persistentCommentComposer {
                         commentComposerFocused = false
                         showsCommentComposer = false
                     }
@@ -226,7 +247,7 @@ struct CaptureDetailPanels: View {
     @ViewBuilder private var commentRemovalFeedback: some View {
         if undoCommentRemovalReceipt != nil {
             HStack(spacing: 8) {
-                Text("Comment deleted").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                Text("Comment deleted").font(.system(size: zoom.fontSize(12, maximum: 14))).foregroundStyle(Palette.muted)
                 Spacer(minLength: 0)
                 Button(action: undoCommentRemoval) {
                     Label("Undo", systemImage: "arrow.uturn.backward")
@@ -241,15 +262,16 @@ struct CaptureDetailPanels: View {
     @ViewBuilder private var commentHistory: some View {
         if !inlineComments, !capture.commentThread.isEmpty {
             Divider()
-            Text("Comments · \(capture.commentCount)").font(.system(size: 12, weight: .semibold))
+            Text("Comments · \(capture.commentCount)")
+                .font(.system(size: zoom.fontSize(12, maximum: 14), weight: .semibold))
         }
-        if capture.commentThread.isEmpty {
+        if capture.commentThread.isEmpty && !compactComments && !persistentCommentComposer {
             Text(inlineComments ? "Add context, decisions, or updates." : "Keep a thought or the next step here.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .font(.system(size: zoom.fontSize(12, maximum: 14))).foregroundStyle(Palette.muted)
         }
         ForEach(capture.commentThread) { entry in
             HStack(alignment: .top, spacing: 10) {
-                if inlineComments {
+                if inlineComments, !persistentCommentComposer {
                     Image(systemName: "text.bubble.fill")
                         .font(.system(size: 12)).foregroundStyle(accent)
                         .frame(width: 28, height: 28)
@@ -259,8 +281,9 @@ struct CaptureDetailPanels: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(entry.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "Saved comment")
-                            .font(.system(size: 10)).foregroundStyle(Palette.muted)
-                        if workspaceStyle == .classic { Spacer() }
+                            .font(.system(size: zoom.fontSize(11, maximum: 13))).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if persistentCommentComposer || workspaceStyle == .classic { Spacer(minLength: 4) }
                         Button {
                             draft.editingCommentID = entry.id
                             draft.commentComposer = entry.text
@@ -280,9 +303,11 @@ struct CaptureDetailPanels: View {
                             .accessibilityIdentifier("delete-comment-" + entry.id.uuidString)
                             .buddyHelp("Delete this comment")
                     }
-                    Text(entry.text).font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
+                    Text(entry.text).font(.system(size: zoom.fontSize(14, maximum: 16)))
+                        .lineSpacing(zoom.lineSpacing(3)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
+                        .frame(maxWidth: persistentCommentComposer || !workspaceStyle.usesRoundedSurfaces ? .infinity : nil,
+                               alignment: .leading)
                         .accessibilityIdentifier("capture-comment-text-" + entry.id.uuidString)
                 }
             }
@@ -358,7 +383,7 @@ struct CaptureDetailPanels: View {
                 date: $draft.reminderDate, hours: $draft.countdownHours, minutes: $draft.countdownMinutes)
             if capture.reminderAt != nil {
                 Text("Saved · \(reminderLabel)")
-                    .font(.system(size: reminderControlFont)).foregroundStyle(Palette.muted)
+                    .font(.system(size: zoom.fontSize(11, minimum: 11, maximum: 13))).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("capture-reminder-saved-summary")
             }
@@ -374,7 +399,7 @@ struct CaptureDetailPanels: View {
                     } catch { draft.message = error.localizedDescription; draft.hasError = true }
                 } label: {
                     Label("Apply reminder", systemImage: "checkmark")
-                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary))
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     .disabled(!draft.reminderChanged).accessibilityIdentifier("capture-save-reminder")
                     .accessibilityLabel("Apply reminder")
                     .accessibilityHint("Save only the reminder; other draft changes stay pending")
@@ -385,11 +410,12 @@ struct CaptureDetailPanels: View {
                         DaBinMenuAction("Tomorrow morning") { state.snoozeFollowUp(capture) }
                     } label: {
                         Label("Snooze", systemImage: "zzz")
-                    }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle()).daBinActionMenuStyle().menuIndicator(.hidden).fixedSize()
+                    }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle(compact: true))
+                        .daBinActionMenuStyle(compact: true).menuIndicator(.hidden).fixedSize()
                         .accessibilityIdentifier("capture-snooze-reminder")
                     Button { state.setDetailReminder(capture, date: nil) } label: {
                         Label("Remove", systemImage: "bell.slash")
-                    }.buttonStyle(DaBinActionButtonStyle()).accessibilityLabel("Remove reminder")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityLabel("Remove reminder")
                         .accessibilityIdentifier("capture-remove-reminder")
                 }
             }.foregroundStyle(accent)
@@ -407,7 +433,7 @@ struct CaptureDetailPanels: View {
                !["scheduled", "delivered"].contains(capture.notificationState) {
                 Button { state.retryReminder(capture) } label: {
                     Label("Retry notification", systemImage: "bell.badge")
-                }.buttonStyle(DaBinActionButtonStyle())
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
                     .accessibilityIdentifier("capture-retry-reminder")
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("capture-reminder-panel")

@@ -255,8 +255,9 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         try expect(invalidExpanded,
                    "An invalid draft can still expand without navigating away")
         controller.toggleExpandedWindowFromShortcut()
+        let categoryBeforeRecordingShortcut = state.settingsCategory
         controller.toggleRecordingFromShortcut()
-        try expect(state.route == .newTask && !settings.isEnabled && !state.autoCaptureSetupRequested,
+        try expect(state.route == .newTask && !settings.isEnabled && state.settingsCategory == categoryBeforeRecordingShortcut,
                    "Unconfigured recording respects draft validation before opening setup")
         state.newTaskDraft.pendingChecklistText = ""
         state.newTaskDraft.validationFailed = false

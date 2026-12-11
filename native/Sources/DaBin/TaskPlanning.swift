@@ -68,6 +68,8 @@ struct TaskPlanning: Codable, Equatable, Sendable {
     var completedAt: Date?
     var previousOccurrenceID: UUID?
     var nextOccurrenceID: UUID?
+    var followUpTaskID: UUID?
+    var assistanceOrigin: AssistanceTaskOrigin?
     /// Retains the original cadence, so a January 31 routine returns to March 31 after February.
     var recurrenceAnchor: Date?
 
@@ -78,6 +80,7 @@ struct TaskPlanning: Codable, Equatable, Sendable {
         && (deadline.map { $0.timeIntervalSinceReferenceDate.isFinite } ?? true)
         && (effortMinutes.map { (1...10_080).contains($0) } ?? true)
         && (order.map { (0...1_000_000).contains($0) } ?? true)
+        && (assistanceOrigin?.isValid ?? true)
         && checklist.count <= 100
         && Set(checklist.map(\.id)).count == checklist.count
         && checklist.allSatisfy { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.text.count <= 500 }
@@ -92,6 +95,7 @@ enum TaskPlanningPolicy {
     @MainActor static func editedPlanning(_ planning: TaskPlanning, for capture: Capture,
                                           preservingManualOrder: Bool = false) -> TaskPlanning {
         var value = normalizingRecurrence(planning, for: capture)
+        value.assistanceOrigin = capture.taskPlanning?.assistanceOrigin
         value.completedAt = capture.taskPlanning?.completedAt
         value.previousOccurrenceID = capture.taskPlanning?.previousOccurrenceID
         value.nextOccurrenceID = capture.taskPlanning?.nextOccurrenceID
@@ -125,6 +129,7 @@ enum TaskPlanningPolicy {
         next.plannedDay = CaptureCalendar.dayString(nextDate, timeZone: calendar.timeZone)
         next.deadline = shifted(previous.deadline)
         next.order = nil
+        next.followUpTaskID = nil
         next.completedAt = nil
         next.focusSession = nil
         next.previousOccurrenceID = capture.id

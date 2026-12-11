@@ -230,6 +230,7 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
                          isDirectory: true).appendingPathComponent("build/qa/robot-visual-consistency", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         try await checkProductionHead(output: output)
+        try await checkBrandLogos(output: output)
         try await checkFullApplication(output: output)
         let report: [String: Any] = [
             "schemaVersion": 1,
@@ -400,11 +401,26 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: VisualRobotReminderClient()))
         let theme = ThemeSettings(defaults: preferences, systemDarkMode: false)
+        let controller = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: preferences, theme: theme, animateRobotTransitions: false)
         defer {
+            controller.shutdown()
             previews.cancelNetwork()
             preferences.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: fixtureRoot)
         }
+        // RobotView hosts the canonical renderer as an NSView child. A hidden
+        // panel need not have attached that child's backing layer to its host
+        // layer yet; inspect the real owner without waking the desktop robot.
+        let renderers = controller.robot.subviews.compactMap { $0 as? RobotCharacterView }
+        try expect(renderers.count == 1 && !controller.robot.isPresented,
+                   "The dormant desktop host retains one canonical renderer before presentation")
+        guard let renderer = renderers.first else { throw failure("Missing desktop robot renderer") }
+        for view in [renderer as NSView, controller.appFrame as NSView] {
+            try checkDevinAppearance(in: view, theme: theme)
+        }
+        try expect(controller.robot.accessibilityLabel()?.contains("purple robot") == true,
+                   "The desktop robot’s accessible label identifies its actual finish")
         let captured = try store.capture(text: "Workshop notes: the same soft-violet robot in both views.", at: Date())[0]
         try store.update(captured, comment: "A fictional local visual fixture.", reminderAt: nil, reminderTimeZoneID: nil)
         state.route = .daily
@@ -514,5 +530,111 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
         frame.setVisible(false)
         try expect(frame.hitTest(point) == nil,
                    "Hidden robot chrome cannot intercept a stale native control hit")
+    }
+
+    private static func checkDevinAppearance(in view: NSView, theme: ThemeSettings) throws {
+        theme.setWorkspaceStyle(.orbit)
+        let head = try named("quietOrbit.head", in: view.layer)
+        let shell = try named("quietOrbit.headShell", in: head) as? CAGradientLayer
+        let gradients = allLayers(head).compactMap { layer -> (CAGradientLayer, [CGColor])? in
+            guard let gradient = layer as? CAGradientLayer, let colors = gradient.colors as? [CGColor] else { return nil }
+            return (gradient, colors)
+        }
+        let paths = allLayers(head).compactMap { layer -> (CAShapeLayer, CGPath)? in
+            guard let shape = layer as? CAShapeLayer, let path = shape.path else { return nil }
+            return (shape, path.copy()!)
+        }
+        let ids = allLayers(head).map(ObjectIdentifier.init)
+        let motion = CABasicAnimation(keyPath: "transform.rotation.z")
+        motion.fromValue = 0; motion.toValue = 0.1; motion.duration = 10
+        head.add(motion, forKey: "robot.appearance-regression")
+        defer { head.removeAnimation(forKey: "robot.appearance-regression") }
+        func checkFinish() throws {
+            let currentHead = try named("quietOrbit.head", in: view.layer)
+            try expect(currentHead === head && allLayers(currentHead).map(ObjectIdentifier.init) == ids,
+                       "Theme selection preserves the original robot and its layers")
+            try expect(colorsMatch((shell?.colors as? [CGColor])?.last, QuietOrbitVisualStyle.color(0x6D5387)),
+                       "The robot keeps the authored DaBin purple while the workspace appearance changes")
+            try expect(gradients.allSatisfy { gradient, original in
+                guard let current = gradient.colors as? [CGColor] else { return false }
+                return current.count == original.count && zip(current, original).allSatisfy { colorsMatch($0, $1) }
+            }, "Theme switching preserves the complete head finish including visor and highlights")
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            try expect(paths.allSatisfy { shape, original in
+                shape.path.map { pathsMatch($0, reference: unit, original, reference: unit) } ?? false
+            }, "The robot face keeps its original geometry")
+            try expect(head.animation(forKey: "robot.appearance-regression") != nil,
+                       "Selecting a workspace theme leaves the active robot animation running")
+        }
+        theme.setWorkspaceStyle(.devin)
+        try checkFinish()
+        theme.setHex("226644")
+        theme.setDarkMode(false)
+        let saved = try theme.saveCurrentTheme(named: "Robot finish " + String(describing: type(of: view)))
+        theme.setWorkspaceStyle(.classic)
+        try theme.selectSavedTheme(id: saved.id)
+        try expect(theme.workspaceStyle == .devin && theme.selectedHex == "226644" && !theme.darkModeEnabled,
+                   "Selecting a saved light DAVin theme restores its custom accent")
+        try checkFinish()
+        theme.setWorkspaceStyle(.orbit)
+        try checkFinish()
+    }
+
+    private static func checkBrandLogos(output: URL) async throws {
+        func labels(_ root: NSObject) -> [String] {
+            var seen = Set<ObjectIdentifier>(), result: [String] = []
+            func visit(_ object: NSObject) {
+                guard seen.insert(ObjectIdentifier(object)).inserted else { return }
+                for key in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
+                    let selector = NSSelectorFromString(key)
+                    if object.responds(to: selector), let value = object.perform(selector)?.takeUnretainedValue() as? String {
+                        result.append(value)
+                    }
+                }
+                for key in ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"] {
+                    let selector = NSSelectorFromString(key)
+                    if object.responds(to: selector), let children = object.perform(selector)?.takeUnretainedValue() as? [NSObject] {
+                        children.forEach(visit)
+                    }
+                }
+                if let view = object as? NSView { view.subviews.forEach(visit) }
+            }
+            visit(root)
+            if let view = root as? NSView { NSAccessibility.unignoredChildren(from: [view]).compactMap { $0 as? NSObject }.forEach(visit) }
+            return result
+        }
+        for dark in [false, true] {
+            for compact in [false, true] {
+                var baseline: NSBitmapImageRep?
+                for style in [WorkspaceStyle.orbit, .classic, .bubble, .devin] {
+                    let content = DaBinLogo(variant: compact ? .compact : .standard)
+                        .environment(\.daBinWorkspaceStyle, style)
+                        .environment(\.daBinAccent, ThemeSettings.color(for: ThemeSettings.defaultHex))
+                        .environment(\.colorScheme, dark ? .dark : .light)
+                    let view = NSHostingView(rootView: content)
+                    view.frame = CGRect(origin: .zero, size: view.fittingSize)
+                    let window = host(view)
+                    defer { window.orderOut(nil); window.contentView = nil; window.close() }
+                    _ = await Task.detached {
+                        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+                        AXUIElementSetMessagingTimeout(app, 3)
+                        var windows: CFTypeRef?
+                        return AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
+                    }.value
+                    await Task.yield()
+                    try await Task.sleep(for: .milliseconds(25))
+                    let bitmap = try render(view)
+                    try expect(visiblePixelCount(bitmap) > 120, "Each logo snapshot contains painted artwork")
+                    let names = labels(view)
+                    try expect(names.contains("DaBin") && !names.contains("DevIn") && !names.contains("DAVin"),
+                               "The rendered app logo identifies DaBin in every theme: \(names)")
+                    if let baseline {
+                        try expect(rasterDifference(baseline, bitmap) < 0.001,
+                                   "Changing the theme does not replace the DaBin wordmark")
+                    } else { baseline = bitmap }
+                    try save(bitmap, named: "brand-dabin-\(style.rawValue)-\(dark ? "dark" : "light")-\(compact ? "compact" : "standard")", output: output)
+                }
+            }
+        }
     }
 }

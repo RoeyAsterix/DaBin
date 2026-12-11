@@ -3,8 +3,12 @@ import UniformTypeIdentifiers
 
 /// A resize proposes new pane widths directly to their existing contents.
 /// Only crossing the inspector breakpoint changes the browser's inputs.
-private struct ProjectBrowserLayout: Layout {
+struct ProjectBrowserLayout: Layout {
     static func showsInspector(at width: CGFloat) -> Bool { width > 700 }
+
+    static func readerWidth(at width: CGFloat) -> CGFloat {
+        showsInspector(at: width) ? min(width - 300, max(400, width * 0.48)) : width
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -13,7 +17,7 @@ private struct ProjectBrowserLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let browser = subviews.first else { return }
         let width = bounds.width
-        let browserWidth = Self.showsInspector(at: width) ? max(300, width - max(400, width * 0.48)) : width
+        let browserWidth = Self.showsInspector(at: width) ? width - Self.readerWidth(at: width) : width
         browser.place(at: bounds.origin, anchor: .topLeading,
                       proposal: ProposedViewSize(width: browserWidth, height: bounds.height))
         if subviews.count == 2 {
@@ -72,6 +76,8 @@ private struct ExplorerBrowserScope: Equatable {
 /// Grouping changes the presentation; the inspector always shows the real path.
 @MainActor struct ExplorerScreen: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.daBinTextSize) private var textSize
     @ObservedObject var state: AppState
     let showsSearchEntry: Bool
     @ObservedObject private var workspace: WorkspaceStore
@@ -217,7 +223,7 @@ private struct ExplorerBrowserScope: Equatable {
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
         let daysByID = Dictionary(uniqueKeysWithValues: presentation.dailyFiles.map { ($0.id, $0) })
         let ids = workspace.explorerShowsDailyFiles ? presentation.dailyFiles.map(\.id) : rows.map(\.id)
-        let context = "explorer-" + scopeKey + ":" + state.filter.rawValue + ":" + workspace.dateFilter.rawValue
+        let context = "explorer-" + scopeKey + ":" + state.filter.rawValue + ":" + workspace.dateFilterKey
             + ":" + (workspace.sourceApplication ?? "") + ":" + workspace.originFilter.rawValue
         keyboardFocus.updateContext(context)
         return BoundedLazyColumn(rowIDs: ids.isEmpty ? ["explorer-empty"] : ids,
@@ -284,7 +290,7 @@ private struct ExplorerBrowserScope: Equatable {
         VStack(spacing: 8) {
             EmptyMessage(symbol: "folder", title: "A home for your next idea",
                 message: "Drop files, paste a link or save a note. Your project’s files stay organized locally.")
-            if state.filter != .all || workspace.dateFilter != .anytime
+            if state.filter != .all || workspace.hasDateFilter
                 || workspace.sourceApplication != nil || workspace.originFilter != .all {
                 Button("Clear filters") {
                     state.filter = .all; workspace.explorerQuery = ""
@@ -366,10 +372,10 @@ private struct ExplorerBrowserScope: Equatable {
             }
             Spacer(minLength: 0)
             Button { exportZIP(presentation: presentation) } label: {
-                Label(exporting ? "Exporting…" : "Export visible", systemImage: "arrow.down.to.line")
+                Label(exporting ? "Exporting…" : (workspace.explorerShowsDailyFiles ? "Export visible" : "Handoff visible"), systemImage: "arrow.down.to.line")
                     .font(.system(size: 11)).lineLimit(1).fixedSize().frame(minHeight: 32)
             }.buttonStyle(.plain).foregroundStyle(accent)
-                .accessibilityLabel("Export visible items as ZIP")
+                .accessibilityLabel(workspace.explorerShowsDailyFiles ? "Export visible items as ZIP" : "Handoff visible items")
                 .accessibilityIdentifier("explorer-export-visible")
                 .buddyHelp("Save the items shown by your current filters as a ZIP")
                 .disabled((workspace.explorerShowsDailyFiles ? presentation.dailyFiles.isEmpty : presentation.items.isEmpty) || exporting || intake.isBusy)
@@ -424,7 +430,9 @@ private struct ExplorerBrowserScope: Equatable {
             defer { exporting = false; exportTask = nil }
             do {
                 guard let reviewed = try await ProjectExportReview.files(entries,
-                    scope: "Visible daily files · Current filters apply") else { return }
+                    scope: "Visible daily files · Current filters apply",
+                    appearance: ExportReviewAppearance(workspaceStyle: workspaceStyle, accent: accent,
+                                                       colorScheme: colorScheme, textSize: textSize)) else { return }
                 try Task.checkCancellation()
                 guard let destination = chooseExportDestination(count: reviewed.entries.count) else { return }
                 try Task.checkCancellation()

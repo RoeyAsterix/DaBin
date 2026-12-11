@@ -20,6 +20,8 @@ struct ReMarkableSyncTests {
         try await failedFolderChange(root)
         try await replacementRecovery(root)
         try await obsoletePDFConflict(root)
+        try await obsoletePDFChangedAfterVerification(root)
+        try await cancelledReplacementRetainsRecovery(root)
         try stagingCleanup(root)
         try await backup(root)
         try await restoredTrashedNotebook(root)
@@ -216,6 +218,121 @@ struct ReMarkableSyncTests {
                 "\(checkpoint.rawValue) retires its replacement journal")
             try expect(try Data(contentsOf: source) == after, "\(checkpoint.rawValue) never writes the source")
         }
+    }
+
+    private static func obsoletePDFChangedAfterVerification(_ root: URL) async throws {
+        for mode in ["unchanged", "atomic-same-bytes", "in-place", "reappeared"] {
+            let source = root.appendingPathComponent("Late edit source-" + mode + ".pdf")
+            try pdf(source, tone: 0.2)
+            let folder = root.appendingPathComponent("Late obsolete edit-" + mode)
+            let store = try CaptureStore(root: folder)
+            let capture = try await store.importFile(source, originalName: "Notebook.pdf",
+                source: .init(url: "dabin-remarkable://fictional/late-edit-" + mode))
+            let obsolete = store.managedURL(for: capture)!
+            let originalBytes = try Data(contentsOf: obsolete)
+            let originalIdentity = try OriginalFileStorage.identityIfPresent(obsolete)
+            var editedBytes = originalBytes
+            editedBytes[editedBytes.startIndex] ^= 1
+            let externalBytes = mode == "in-place" ? editedBytes : originalBytes
+            if mode != "unchanged" {
+                store.reMarkableCleanupVerifier = { url in
+                    // Exercise the real hash, then place the external mutation
+                    // in the exact worker-to-main-actor handoff being protected.
+                    let verified = try OriginalFileStorage.verifyWithRevision(url)
+                    if mode == "reappeared" {
+                        try FileManager.default.removeItem(at: url)
+                        try originalBytes.write(to: url, options: .atomic)
+                        // The worker observed absence; the newly appeared path
+                        // must not be adopted through synchronous fallback.
+                        return nil
+                    } else if mode == "atomic-same-bytes" {
+                        try originalBytes.write(to: url, options: .atomic)
+                        guard try OriginalFileStorage.identityIfPresent(url) != originalIdentity else {
+                            throw CaptureStoreError.invalidOriginal("The replacement fixture must use a new inode.")
+                        }
+                    } else {
+                        let handle = try FileHandle(forWritingTo: url)
+                        defer { try? handle.close() }
+                        try handle.write(contentsOf: externalBytes)
+                        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+                        guard try OriginalFileStorage.identityIfPresent(url) == originalIdentity else {
+                            throw CaptureStoreError.invalidOriginal("The edit fixture must retain its inode.")
+                        }
+                    }
+                    return verified
+                }
+            }
+            try pdf(source, tone: 0.8)
+            let latest = try Data(contentsOf: source)
+            try await store.replaceReMarkablePDF(source, for: capture, title: "Latest notebook")
+            try expect(try Data(contentsOf: store.managedURL(for: capture)!) == latest,
+                "\(mode) cleanup keeps the newly committed PDF selected and exact")
+            if mode == "unchanged" {
+                try expect(!FileManager.default.fileExists(atPath: obsolete.path),
+                    "An unchanged obsolete PDF is removed after background verification")
+            } else {
+                try expect(try Data(contentsOf: obsolete) == externalBytes && store.error?.contains("preserved") == true,
+                    "\(mode) after hashing preserves the current obsolete pathname instead of deleting another writer's file")
+            }
+            let journals = folder.appendingPathComponent("ReMarkable/Replacements")
+            try expect(try FileManager.default.contentsOfDirectory(atPath: journals.path).isEmpty,
+                "\(mode) cleanup retires the committed receipt without reauthorizing deletion on reopen")
+            let reopened = try CaptureStore(root: folder, repairArchiveOnOpen: false)
+            try expect(try Data(contentsOf: reopened.managedURL(for: reopened.captures[0])!) == latest,
+                "\(mode) cleanup survives restart with the committed current original intact")
+            if mode != "unchanged" {
+                try expect(try Data(contentsOf: obsolete) == externalBytes,
+                    "\(mode) externally owned obsolete bytes remain preserved after restart")
+            }
+        }
+    }
+
+    private static func cancelledReplacementRetainsRecovery(_ root: URL) async throws {
+        let source = root.appendingPathComponent("Cancelled replacement source.pdf")
+        try pdf(source, tone: 0.2)
+        let folder = root.appendingPathComponent("Cancelled replacement recovery")
+        let store = try CaptureStore(root: folder)
+        let capture = try await store.importFile(source, originalName: "Notebook.pdf",
+            source: .init(url: "dabin-remarkable://fictional/cancelled-replacement"))
+        let oldPath = capture.attachmentRelativePath
+        let oldBytes = try Data(contentsOf: store.managedURL(for: capture)!)
+        try pdf(source, tone: 0.8)
+        let newBytes = try Data(contentsOf: source)
+        store.failureInjector = { checkpoint in
+            if checkpoint == .afterMove {
+                withUnsafeCurrentTask { $0?.cancel() }
+                throw CancellationError()
+            }
+        }
+        // Force compensation failure regardless of whether the detached worker
+        // starts before or after its cancelled parent cancels the verifier.
+        store.reMarkableCleanupVerifier = { _ in throw CancellationError() }
+        let operation = Task { @MainActor in
+            try await store.replaceReMarkablePDF(source, for: capture, title: "Cancelled update")
+        }
+        var cancelled = false
+        do { try await operation.value }
+        catch is CancellationError { cancelled = true }
+        store.failureInjector = nil
+        try expect(cancelled && operation.isCancelled && capture.attachmentRelativePath == oldPath,
+            "Cancellation after moving the new PDF retains the old metadata pointer")
+        try expect(try Data(contentsOf: store.managedURL(for: capture)!) == oldBytes,
+            "Failed cancellation cleanup leaves the committed original exact")
+        let journals = folder.appendingPathComponent("ReMarkable/Replacements")
+        let receipts = try FileManager.default.contentsOfDirectory(at: journals, includingPropertiesForKeys: nil)
+        try expect(receipts.count == 1 && store.error?.contains("preserved for recovery") == true,
+            "A failed compensation retains its recovery receipt instead of stranding uncommitted bytes")
+        let payload = try JSONSerialization.jsonObject(with: Data(contentsOf: receipts[0])) as! [String: Any]
+        let uncommitted = folder.appendingPathComponent(payload["newPath"] as! String)
+        try expect(try Data(contentsOf: uncommitted) == newBytes,
+            "The retained receipt still owns the complete uncommitted new original")
+        let reopened = try CaptureStore(root: folder, repairArchiveOnOpen: false)
+        try expect(reopened.captures[0].attachmentRelativePath == oldPath
+            && (try Data(contentsOf: reopened.managedURL(for: reopened.captures[0])!)) == oldBytes,
+            "Restart keeps the old committed PDF after a cancelled replacement")
+        try expect(!FileManager.default.fileExists(atPath: uncommitted.path)
+            && (try FileManager.default.contentsOfDirectory(atPath: journals.path)).isEmpty,
+            "Restart completes the retained rollback and retires only its owned bytes and receipt")
     }
 
     private static func obsoletePDFConflict(_ root: URL) async throws {

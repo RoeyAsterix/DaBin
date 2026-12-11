@@ -3,32 +3,6 @@ import Carbon
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum SettingsCategory: String, CaseIterable, Identifiable {
-    case capture, buddy, appearance, access, storage, privacy
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-    var symbol: String {
-        switch self {
-        case .capture: return "tray"
-        case .buddy: return "face.smiling"
-        case .appearance: return "eye"
-        case .access: return "keyboard"
-        case .storage: return "archivebox"
-        case .privacy: return "checkmark.shield"
-        }
-    }
-    static func category(for target: DaBinTutorialTarget?) -> Self? {
-        switch target {
-        case .settingsTutorial: return .access
-        case .robotHome: return .buddy
-        case .recordControl, .automaticCapture: return .capture
-        case .appearance: return .appearance
-        case .notebookImport, .storageActions: return .storage
-        default: return nil
-        }
-    }
-}
-
 @MainActor private struct CodexFileStorageSettings: View {
     @ObservedObject var sync: AIWorkSyncController
     let chooseTypes: () -> Void
@@ -54,12 +28,11 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 @MainActor
 struct SettingsScreen: View {
     @Environment(\.daBinAccent) private var accent
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @ObservedObject var state: AppState
     @ObservedObject var theme: ThemeSettings
     @ObservedObject private var updates: SoftwareUpdateService
     @ObservedObject private var robotPlacement: RobotPlacementSettings
+    @ObservedObject private var aiWorkSync: AIWorkSyncController
     @ObservedObject private var autoCapture: AutoCaptureService
     @ObservedObject private var autoCaptureSettings: AutoCaptureSettings
     @ObservedObject private var workspaceZoom: WorkspaceZoomSettings
@@ -68,19 +41,19 @@ struct SettingsScreen: View {
     private let exportContextIsWeekly: Bool
     private let exportContextAllowsTimelineActions: Bool
     private let tutorialTarget: DaBinTutorialTarget?
+    private let mcpConfigurationDefaults: UserDefaults
+    private let aiToolDiscovery: AIToolSettingsDiscovery
     private let tutorialBeat: WalkthroughBeat
-    private let userCategory: Binding<SettingsCategory>?
-    @State private var localCategory = SettingsCategory.capture
     private var selectedCategory: SettingsCategory {
-        get { SettingsCategory.category(for: tutorialTarget) ?? userCategory?.wrappedValue ?? localCategory }
-        nonmutating set {
-            if let userCategory { userCategory.wrappedValue = newValue }
-            else { localCategory = newValue }
-        }
+        get { SettingsCategory.category(for: tutorialTarget) ?? state.settingsCategory }
+        nonmutating set { state.settingsCategory = newValue }
     }
     private let quitApplication: @MainActor () -> Void
     private let runTutorial: @MainActor () -> Void
+    @StateObject private var aiDiscoveryResults = AIToolSettingsResults()
+    @StateObject private var aiSetup = AIToolSetupSession()
     @State private var showPrivacyPolicy = false
+    @State private var showVoiceModels = false
     @State private var showAutoCaptureExplanation = false
     @State private var pendingCaptureChannel: AutoCaptureChannel = .clipboard
     @State private var showExcludedApplications = false
@@ -95,7 +68,7 @@ struct SettingsScreen: View {
          exportContextAllowsTimelineActions: Bool = true,
          tutorialTarget: DaBinTutorialTarget? = nil,
          tutorialBeat: WalkthroughBeat = .before,
-         userCategory: Binding<SettingsCategory>? = nil) {
+         aiToolDiscovery: AIToolSettingsDiscovery = .init(), mcpConfigurationDefaults: UserDefaults = .standard) {
         self.state = state
         self.theme = theme
         self.quitApplication = quitApplication
@@ -106,46 +79,37 @@ struct SettingsScreen: View {
         self.exportContextAllowsTimelineActions = exportContextAllowsTimelineActions
         self.tutorialTarget = tutorialTarget
         self.tutorialBeat = tutorialBeat
-        self.userCategory = userCategory
+        self.mcpConfigurationDefaults = mcpConfigurationDefaults
+        self.aiToolDiscovery = aiToolDiscovery
         updates = state.updates
         robotPlacement = state.robotPlacement
+        aiWorkSync = state.aiWorkSync
         autoCapture = state.autoCapture
         autoCaptureSettings = state.autoCapture.settings
         workspaceZoom = state.workspaceZoom
     }
 
-    private var selectedName: String {
-        ThemePreset.allCases.first(where: { $0.hex == theme.selectedHex })?.name ?? "Custom"
-    }
-
     var body: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    settingsHeader.id("settings-top")
-                    categoryTabs
-                    if theme.workspaceStyle == .classic { Divider() }
-                    categoryContent
+        VStack(spacing: 0) {
+            settingsHeader
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 1_120)
+            .frame(maxWidth: .infinity)
+            GeometryReader { geometry in
+                let sidebar = geometry.size.width >= 860 && geometry.size.height >= 480
+                let sidebarWidth: CGFloat = theme.textSize == .extraLarge ? 216 : 182
+                let layout = sidebar ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                layout {
+                    categoryTabs(sidebar: sidebar)
+                        .frame(width: sidebar ? sidebarWidth : nil)
+                    settingsReadingPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(18)
-                .frame(maxWidth: 680, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .top)
-            }
-            .onChange(of: selectedCategory) { _, _ in
-                // When the tour changes category it scrolls to a specific control below.
-                guard tutorialTarget == nil else { return }
-                scroll.scrollTo("settings-top", anchor: .top)
-            }
-            .onChange(of: tutorialBeat) { _, beat in
-                guard tutorialTarget == .appearance, state.workspaceWindowSizing != nil else { return }
-                scroll.scrollTo(beat == .before ? "settings-appearance" : "settings-workspace-size", anchor: .top)
-            }
-            .onChange(of: tutorialTarget, initial: true) { _, target in
-                guard SettingsCategory.category(for: target) != nil else { return }
-                Task { @MainActor in
-                    await Task.yield()
-                    scroll.scrollTo(tutorialScrollID(for: target), anchor: .top)
-                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: 1_120)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .disabled(codexImport != nil)
@@ -187,10 +151,45 @@ struct SettingsScreen: View {
                 .hoverTooltips()
         }
         .daBinTextSize(theme.textSize)
-        .onAppear { beginRequestedAutoCaptureSetup() }
-        .onChange(of: state.autoCaptureSetupRequested) { _, requested in
-            if requested { beginRequestedAutoCaptureSetup() }
+        .onChange(of: aiWorkSync.projectPickerRequest, initial: true) { _, request in
+            if request != nil { selectedCategory = .aiTools }
         }
+    }
+
+    private var settingsReadingPane: some View {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(selectedCategory.title).daBinFont(22, weight: .semibold, design: .rounded)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("settings-page-title")
+                            Text(selectedCategory.summary).daBinFont(13).foregroundStyle(Palette.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading).id("settings-top")
+                        categoryContent
+                    }
+                    .padding(.top, 4)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .onChange(of: selectedCategory) { _, _ in
+                    guard tutorialTarget == nil else { return }
+                    scroll.scrollTo("settings-top", anchor: .top)
+                }
+                .onChange(of: tutorialBeat) { _, beat in
+                    guard tutorialTarget == .appearance, state.workspaceWindowSizing != nil else { return }
+                    scroll.scrollTo(beat == .before ? "settings-appearance" : "settings-workspace-size", anchor: .top)
+                }
+                .onChange(of: tutorialTarget, initial: true) { _, target in
+                    guard SettingsCategory.category(for: target) != nil else { return }
+                    Task { @MainActor in
+                        await Task.yield()
+                        scroll.scrollTo(tutorialScrollID(for: target), anchor: .top)
+                    }
+                }
+            }
     }
 
     private func closeCodexImport(_ request: CodexImportPresentation, destination: String?) {
@@ -229,58 +228,13 @@ struct SettingsScreen: View {
         }.accessibilityElement(children: .contain)
     }
 
-    private var categoryTabs: some View {
-        ViewThatFits(in: .horizontal) {
-            categoryGrid(columnCount: 3).frame(minWidth: max(320, theme.textSize.points(320)))
-            categoryGrid(columnCount: 2)
+    private func categoryTabs(sidebar: Bool) -> some View {
+        SettingsSectionNavigation(selected: selectedCategory, sidebar: sidebar) { category in
+            guard !state.isNavigationBlocked, NSApp.modalWindow == nil,
+                  !NSApp.windows.contains(where: { $0.isVisible && $0.sheetParent != nil }) else { return }
+            selectedCategory = category
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-categories")
-    }
-
-    private func categoryGrid(columnCount: Int) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columnCount), spacing: 8) {
-            ForEach(SettingsCategory.allCases) { category in
-                let selected = selectedCategory == category
-                Button {
-                    guard !state.isNavigationBlocked, NSApp.modalWindow == nil,
-                          !NSApp.windows.contains(where: { $0.isVisible && $0.sheetParent != nil }) else { return }
-                    selectedCategory = category
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: category.symbol).font(.system(size: 15))
-                            .frame(width: 18)
-                            .accessibilityHidden(true)
-                        Text(category.title).daBinFont(13).lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(selected ? Palette.foreground : Palette.muted)
-                    .padding(.horizontal, theme.workspaceStyle.usesRoundedSurfaces ? 7 : 2)
-                    .padding(.vertical, theme.workspaceStyle.usesRoundedSurfaces ? 4 : 0)
-                    .background {
-                        if theme.workspaceStyle.usesRoundedSurfaces {
-                            DaBinBubbleSurface(tint: accent, role: .control, highlighted: selected)
-                                .opacity(selected ? 1 : 0.65)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: theme.workspaceStyle.usesRoundedSurfaces ? 32 : 42)
-                    .background {
-                        if theme.workspaceStyle == .classic, selected {
-                            RoundedRectangle(cornerRadius: 11).fill(Palette.surface)
-                                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line, lineWidth: 1))
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 11))
-                }.buttonStyle(.plain)
-                    .disabled(state.isNavigationBlocked || showPrivacyPolicy || showAutoCaptureExplanation || showExcludedApplications)
-                    .accessibilityLabel(category.title)
-                    .accessibilityValue(selected ? "Selected" : "Not selected")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityRemoveTraits(selected ? [] : .isSelected)
-                    .accessibilityIdentifier("settings-tab-" + category.rawValue)
-                    .daBinTutorialAnchor(.storageCategory, when: category == .storage)
-            }
-        }.accessibilityElement(children: .contain)
+        .disabled(state.isNavigationBlocked || showPrivacyPolicy || showAutoCaptureExplanation || showExcludedApplications)
     }
 
     @ViewBuilder private var categoryContent: some View {
@@ -288,20 +242,41 @@ struct SettingsScreen: View {
             switch selectedCategory {
             case .capture:
                 settingsCard { automaticCaptureSection }.id("settings-capture-content")
+                settingsCard { ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store) }
+            case .aiTools:
                 settingsCard {
-                    AIWorkSettingsSection(sync: state.aiWorkSync, projects: state.projectNames,
-                        presentCodex: { codexImport = $0 }, returnFromFolderPicker: { state.back() }) { source in
-                        state.searchEverything()
-                        state.query = ""
-                        state.searchAIWorkFilter.tool = source
+                    AIWorkSettingsSection(sync: state.aiWorkSync, projects: state.projectNames, preferredProject: state.libraryProject,
+                        unfiledOnly: state.workspace.explorerUnfiledOnly, presentCodex: { codexImport = $0 }, returnFromFolderPicker: { state.back() },
+                        discovery: aiToolDiscovery, results: aiDiscoveryResults, session: aiSetup,
+                        archiveRevision: state.store.captureListRevision) { source in
+                        state.openSavedAIWork(source: source, project: state.libraryProject, unfiledOnly: state.workspace.explorerUnfiledOnly)
                     }
                 }
-                settingsCard { ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store) }
+                settingsCard { MCPConnectionsView(state: state, defaults: mcpConfigurationDefaults) }
+                settingsCard {
+                    CodexFileStorageSettings(sync: aiWorkSync) {
+                        aiWorkSync.projectPickerRequest = .settings
+                    }
+                }.disabled(state.isNavigationBlocked)
+                settingsCard { LocalAssistanceSettings() }
+                settingsCard {
+                    DisclosureGroup(isExpanded: $showVoiceModels) {
+                        if showVoiceModels {
+                            VoiceModelSetup(controller: state.voiceTranscription)
+                                .padding(.top, 8)
+                                .task { await state.voiceTranscription.refreshAvailability() }
+                        }
+                    } label: {
+                        Label("Voice transcription models", systemImage: "waveform")
+                            .daBinFont(14, weight: .semibold)
+                    }
+                    .accessibilityIdentifier("ai-tools-voice-models")
+                }
             case .buddy:
                 settingsCard { robotHomeSection.daBinTutorialAnchor(.robotHome) }.id("settings-robot-home")
                 settingsCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Quiet mode").daBinFont(22, weight: .semibold, design: .rounded)
+                        Text("Quiet mode").daBinFont(18, weight: .semibold, design: .rounded)
                         Toggle("Quiet mode", isOn: Binding(
                             get: { state.quickAccessSettings.quietMode },
                             set: { state.quickAccessSettings.setQuietMode($0) }
@@ -312,11 +287,10 @@ struct SettingsScreen: View {
                     }
                 }
             case .appearance:
-                settingsCard { appearanceSection }.id("settings-appearance")
+                AppearanceSettingsView(theme: theme).id("settings-appearance")
                 if let sizing = state.workspaceWindowSizing {
                     settingsCard { SettingsWorkspaceSize(sizing: sizing) }.id("settings-workspace-size")
                 }
-                settingsCard { themeColorSection }
             case .access:
                 settingsCard { navigationSection }
                 settingsCard { quickAccessSection }
@@ -325,12 +299,6 @@ struct SettingsScreen: View {
                 SettingsTutorialSection(runTutorial: runTutorial).id("settings-tutorial-content")
                 settingsCard { SettingsQuitSection(quitApplication: quitApplication) }
             case .storage:
-                settingsCard {
-                    CodexFileStorageSettings(sync: state.aiWorkSync) {
-                        state.aiWorkSync.projectPickerRequest = .settings
-                        selectedCategory = .capture
-                    }
-                }.disabled(state.isNavigationBlocked)
                 settingsCard { storageActions }
                 settingsCard { localArchiveSection }
                 settingsCard {
@@ -355,18 +323,7 @@ struct SettingsScreen: View {
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content().frame(maxWidth: .infinity, alignment: .leading)
-            .padding(theme.workspaceStyle.usesRoundedSurfaces ? 8 : 18)
-            .background {
-                if theme.workspaceStyle == .classic {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface)
-                }
-            }
-            .overlay {
-                if theme.workspaceStyle == .classic {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 1)
-                }
-            }
+        content().modifier(SettingsSectionSurface())
     }
 
     private func informationBanner(_ text: String) -> some View {
@@ -405,7 +362,7 @@ struct SettingsScreen: View {
         let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
         let archiveBusy = state.isArchiveOperationRunning || state.isImporting || state.removingCaptureID != nil
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Saved items & exports").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Saved items & exports").daBinFont(18, weight: .semibold, design: .rounded)
             if exportContextIsWeekly {
                 settingsAction("Search selected day", symbol: "calendar", id: "settings-search-day") { state.openSearch(day: state.weeklyActionDay) }
                 settingsAction("Search selected week", symbol: "rectangle.stack", id: "settings-search-week") { state.openSearch(week: state.weeklyDays) }
@@ -457,7 +414,7 @@ struct SettingsScreen: View {
     private var navigationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Navigation and zoom", systemImage: "arrow.left.arrow.right")
-                .daBinFont(22, weight: .semibold, design: .rounded)
+                .daBinFont(18, weight: .semibold, design: .rounded)
             Toggle(isOn: $workspaceZoom.isZoomEnabled) {
                 Text("Enable zoom").frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -507,7 +464,7 @@ struct SettingsScreen: View {
     private var automaticCaptureSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Auto capture", systemImage: "tray")
-                .daBinFont(22, weight: .semibold, design: .rounded)
+                .daBinFont(18, weight: .semibold, design: .rounded)
                 .accessibilityAddTraits(.isHeader)
             if tutorialTarget == .recordControl, tutorialBeat == .result {
                 let example = WalkthroughExample(step: .automation, beat: .result)
@@ -599,129 +556,9 @@ struct SettingsScreen: View {
         }
     }
 
-    private var appearanceSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Appearance").daBinFont(22, weight: .semibold, design: .rounded)
-                .daBinTutorialAnchor(.appearance)
-            SettingsControlRowLayout {
-                Text("Workspace style").daBinFont(14).accessibilityHidden(true)
-                Picker("Workspace style", selection: Binding(get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) })) {
-                    ForEach(theme.availableWorkspaceStyles) { style in Text(style.title).tag(style) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .accessibilityLabel("Workspace style")
-                .accessibilityIdentifier("settings-workspace-style")
-            }.frame(minHeight: 28)
-            SettingsControlRowLayout {
-                Text("Font size").daBinFont(14).accessibilityHidden(true)
-                Picker("Font size", selection: Binding(get: { theme.textSize }, set: { theme.setTextSize($0) })) {
-                    ForEach(DaBinTextSize.allCases) { size in Text("\(size.rawValue)%").tag(size) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .accessibilityLabel("Font size")
-                .accessibilityIdentifier("settings-font-size")
-            }.frame(minHeight: 28)
-            Toggle(isOn: Binding(get: { theme.darkModeEnabled }, set: { theme.setDarkMode($0) })) {
-                Text("Dark mode").daBinFont(14).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch).controlSize(.small).frame(minHeight: 28)
-            .accessibilityLabel("Dark mode")
-            .accessibilityHint("Switches DaBin between dark and light appearance")
-            Toggle(isOn: Binding(get: { theme.showTooltips }, set: { theme.setShowTooltips($0) })) {
-                Text("Show tooltips").daBinFont(14).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch).controlSize(.small).frame(minHeight: 28)
-            .accessibilityLabel("Show tooltips")
-            .accessibilityIdentifier("settings-show-tooltips")
-            .accessibilityHint("Shows names when hovering over icons; accessibility labels are always available")
-            Text("Show helpful labels when hovering over controls. Turn off to hide them; accessibility labels stay available.")
-                .daBinFont(12).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text("Transparency").daBinFont(14)
-                    Spacer()
-                    Text("\(Int((theme.boardOpacity * 100).rounded()))% opacity")
-                        .daBinFont(12).monospacedDigit().foregroundStyle(Palette.muted)
-                }
-                Slider(value: Binding(
-                    get: { theme.boardOpacity },
-                    set: { theme.setBoardOpacity($0) }
-                ), in: ThemeSettings.minimumBoardOpacity...ThemeSettings.maximumBoardOpacity, step: 0.05) {
-                    Text("Background opacity")
-                } minimumValueLabel: {
-                    Image(systemName: "circle.dotted").accessibilityLabel("More transparent")
-                } maximumValueLabel: {
-                    Image(systemName: "circle.fill").accessibilityLabel("More solid")
-                }
-                .controlSize(.small)
-                .accessibilityValue("\(Int((theme.boardOpacity * 100).rounded())) percent opaque")
-                if reduceTransparency || colorSchemeContrast == .increased {
-                    Text("macOS accessibility contrast or transparency settings are using a solid background. Your opacity preference is kept.")
-                        .daBinFont(12)
-                        .foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Lower opacity lets the desktop show through and can make text harder to read. Cards and navigation stay solid.")
-                    .daBinFont(14).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                if theme.boardOpacity < 1 {
-                    Button { theme.setBoardOpacity(1) } label: {
-                        Label("Use solid background", systemImage: "circle.fill")
-                            .frame(minHeight: 32).contentShape(Rectangle())
-                    }
-                        .buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
-                        .accessibilityIdentifier("settings-solid-background")
-                }
-            }
-        }
-    }
-
-    private var themeColorSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Theme color").daBinFont(22, weight: .semibold, design: .rounded)
-                Spacer()
-                Text(selectedName).daBinFont(14).foregroundStyle(Palette.muted)
-            }
-            HStack(spacing: 8) {
-                ForEach(ThemePreset.allCases) { preset in
-                    let selected = theme.selectedHex == preset.hex
-                    Button { theme.select(preset) } label: {
-                        Circle().fill(preset.swatch)
-                            .padding(4)
-                            .overlay {
-                                Circle().strokeBorder(selected ? accent : .clear, lineWidth: 2)
-                            }
-                            .frame(width: 28, height: 28)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .buddyHelp(preset.name)
-                    .accessibilityLabel("\(preset.name) theme")
-                    .accessibilityValue(selected ? "Selected" : "Not selected")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityRemoveTraits(selected ? [] : .isSelected)
-                }
-            }
-            HStack(spacing: 8) {
-                ColorPicker("Custom color", selection: Binding(get: { theme.selection }, set: { theme.setColor($0) }), supportsOpacity: false)
-                    .daBinFont(14).controlSize(.small)
-                    .accessibilityLabel("Custom theme color")
-                Button { theme.select(.purple) } label: {
-                    Text("Reset").frame(minHeight: 32).contentShape(Rectangle())
-                }
-                    .daBinFont(14).buttonStyle(.plain).foregroundStyle(accent)
-                    .disabled(theme.selectedHex == ThemeSettings.defaultHex)
-                    .buddyHelp("Reset theme color to Purple")
-            }
-        }
-    }
-
     private var localArchiveSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Local archive").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Local archive").daBinFont(18, weight: .semibold, design: .rounded)
             Text("Saved on this Mac, organized by year, month and day. Images, PDFs and supported text documents are made searchable on this Mac; recognized text is never sent to a service.")
                 .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
@@ -745,7 +582,7 @@ struct SettingsScreen: View {
     private var linkPreviewSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Fetch link previews", isOn: Binding(get: { state.previews.enabled }, set: { state.setLinkPreviews($0) }))
-                .toggleStyle(.switch).controlSize(.small).daBinFont(22, weight: .semibold, design: .rounded)
+                .toggleStyle(.switch).controlSize(.small).daBinFont(18, weight: .semibold, design: .rounded)
             Text("Off by default. Turning this on contacts websites for earlier manually saved links that need previews and for new manual links. Websites receive the requested URL and your IP address. Automatically captured links never fetch previews. Links still save without previews. Turn it off to stop further preview requests.")
                 .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
@@ -753,7 +590,7 @@ struct SettingsScreen: View {
 
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Privacy & your data").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Privacy & your data").daBinFont(18, weight: .semibold, design: .rounded)
             Text("DaBin has no account or developer analytics. Your captures stay in your local archive until you remove them.")
                 .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button { showPrivacyPolicy = true } label: {
@@ -771,7 +608,7 @@ struct SettingsScreen: View {
 
     private var notificationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Notifications").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Notifications").daBinFont(18, weight: .semibold, design: .rounded)
             Text(state.reminders.visibleStatus ?? "Permission is requested when you first save a reminder. Alerts keep capture contents private.")
                 .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-reminder-feedback")
@@ -785,7 +622,7 @@ struct SettingsScreen: View {
 
     private var robotHomeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Where DaBin appears").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Where DaBin appears").daBinFont(18, weight: .semibold, design: .rounded)
             Text("Robot home").daBinFont(14)
             ViewThatFits(in: .horizontal) {
                 robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
@@ -895,12 +732,6 @@ struct SettingsScreen: View {
         }
     }
 
-    private func beginRequestedAutoCaptureSetup() {
-        // Opening setup shows the two independent choices; it never selects a
-        // source or requests folder access on the user's behalf.
-        if state.consumeAutoCaptureSetupRequest() { selectedCategory = .capture }
-    }
-
     private func requestCapture(_ channel: AutoCaptureChannel, enabled: Bool) {
         guard enabled else {
             switch channel {
@@ -932,7 +763,7 @@ struct SettingsScreen: View {
 
     private var quickAccessSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Quick access").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Quick access").daBinFont(18, weight: .semibold, design: .rounded)
             Toggle("Global shortcuts", isOn: Binding(
                 get: { state.quickAccessSettings.isEnabled },
                 set: { state.quickAccessSettings.setEnabled($0) }
@@ -1018,7 +849,7 @@ struct SettingsScreen: View {
 
 /// Align the trailing edges of native settings controls and move a control below
 /// its label when the pair no longer fits, retaining the same focused control.
-private struct SettingsControlRowLayout: Layout {
+struct SettingsControlRowLayout: Layout {
     private let horizontalSpacing: CGFloat = 8
     private let verticalSpacing: CGFloat = 6
 

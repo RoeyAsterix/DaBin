@@ -219,8 +219,10 @@ import Foundation
             robotPlacement: RobotPlacementSettings(defaults: defaults),
             reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults),
             aiWorkSync: AIWorkSyncController(store: store, defaults: defaults))
+        let theme = ThemeSettings(defaults: defaults)
+        theme.setWorkspaceStyle(.orbit)
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
-            theme: ThemeSettings(defaults: defaults), animateRobotTransitions: false, robotReduceMotion: { true })
+            theme: theme, animateRobotTransitions: false, robotReduceMotion: { true })
         controller.startWindowObservation()
         defer {
             controller.shutdown(); state.shutdownNotificationPresentation(); state.focusSessions.shutdown()
@@ -255,7 +257,8 @@ import Foundation
             drag.draggingLocation = windowPoint
             return drag
         }
-        func drop(_ label: String, payload: NSPasteboardItem, project expectedProject: String?) async throws -> Capture {
+        func drop(_ label: String, payload: NSPasteboardItem, project expectedProject: String?,
+                  duringSave: (() -> Void)? = nil) async throws -> Capture {
             let pasteboard = try board([payload]); defer { pasteboard.releaseGlobally() }
             let before = Set(store.captures.map(\.id))
             let drag = try prepareDrag(pasteboard)
@@ -263,6 +266,10 @@ import Foundation
                        "\(label): native callbacks admit an explicit copy")
             try expect(store.captures.count == before.count, "\(label): hover does not create a caption")
             try expect(controller.robot.performDragOperation(drag), "\(label): the controller accepts the drop")
+            if let duringSave {
+                try expect(input.isBusy, "\(label): change the filter while the accepted import is still pending")
+                duringSave()
+            }
             controller.robot.concludeDragOperation(drag)
             try await wait("\(label): the accepted drop completes durably") {
                 store.captures.count == before.count + 1 && !input.isBusy && !state.isImporting
@@ -293,6 +300,13 @@ import Foundation
                    "Revealing the saved caption retains the open board's top-left anchor")
 
         state.openLibrary()
+        state.workspace.showsOrbitProjectBoard = true
+        let oldRange = ProjectDateSelection(start: Date().addingTimeInterval(-20 * 86_400),
+                                            end: Date().addingTimeInterval(-10 * 86_400))
+        state.workspace.selectDates(oldRange)
+        state.workspace.sourceApplication = "Different fictional application"
+        state.workspace.originFilter = .clipboard
+        state.filter = .text
         var presentation = ProjectNavigationPresentation()
         presentation.filterRawValue = ProjectWorkspaceFilter.tasks.rawValue
         state.projectPresentation[project] = presentation
@@ -310,6 +324,55 @@ import Foundation
                    && (ProjectWorkspaceFilter(rawValue: shown.filterRawValue) ?? .all).includes(.capture(file))
                    && ProjectWorkspaceContents.captures(in: project, from: state.activeCaptures).contains { $0.id == file.id },
                    "The new file remains visible in the open project despite its previous Tasks-only filter")
+        try expect(state.workspace.showsOrbitProjectBoard && !state.workspace.hasDateFilter
+            && state.workspace.sourceApplication == nil && state.workspace.originFilter == .all
+            && state.filter == .all
+            && OrbitProjectGroup.groups(state: state).contains { $0.project == project && $0.captures.contains { $0.id == file.id } },
+            "The actual Orbit lobby shows the saved file after clearing its incompatible date, type, source and origin filters")
+
+        state.workspace.selectDates(oldRange)
+        state.workspace.sourceApplication = "Different fictional application"
+        state.filter = .text
+        let beforeFailedReveal = state.workspace.snapshot
+        let priorProjectPresentation = state.projectPresentation[project]
+        state.workspace.failureInjector = { throw CaptureStoreError.injectedInterruption }
+        state.revealRobotCapture(file)
+        try expect(state.workspace.snapshot == beforeFailedReveal && state.workspace.selectedDateRange == oldRange
+            && state.filter == .text && state.projectPresentation[project] == priorProjectPresentation,
+            "Failed reveal preferences retain the old date, type and project state while the file remains safely saved")
+        state.workspace.failureInjector = nil
+        state.revealRobotCapture(file)
+
+        var retainedLateIDs: [UUID] = []
+        for refinement in ["date", "type", "source", "origin"] {
+            state.filter = .all
+            state.workspace.dateFilter = .anytime
+            state.workspace.sourceApplication = nil
+            state.workspace.originFilter = .all
+            let late = try await drop("Newer \(refinement) choice", payload: item("Save through a pending \(refinement) choice"),
+                project: project, duringSave: {
+                    switch refinement {
+                    case "date": state.workspace.selectDates(oldRange)
+                    case "type": state.filter = .files
+                    case "source": state.workspace.sourceApplication = "A newly chosen application"
+                    default: state.workspace.originFilter = .screenshots
+                    }
+                })
+            retainedLateIDs.append(late.id)
+            switch refinement {
+            case "date": try expect(state.workspace.selectedDateRange == oldRange, "A pending import does not reset a newer exact date choice")
+            case "type": try expect(state.filter == .files, "A pending import does not reset a newer type choice")
+            case "source": try expect(state.workspace.sourceApplication == "A newly chosen application", "A pending import does not reset a newer source choice")
+            default: try expect(state.workspace.originFilter == .screenshots, "A pending import does not reset a newer origin choice")
+            }
+            try expect(state.route == .library && state.workspace.showsOrbitProjectBoard
+                && !OrbitProjectGroup.groups(state: state).contains { $0.captures.contains { $0.id == late.id } },
+                "The newer user filter owns the visible lobby while the late capture remains safely saved")
+        }
+        state.workspace.dateFilter = .anytime
+        state.workspace.sourceApplication = nil
+        state.workspace.originFilter = .all
+        state.filter = .all
 
         controller.dismiss()
         let hiddenFrame = controller.board.frame
@@ -333,7 +396,7 @@ import Foundation
         state.setTutorialPresented(false)
         let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
         defer { reopened.cancelArchiveRepair() }
-        try expect(Set(reopened.captures.map(\.id)) == Set([caption.id, file.id, hidden.id, unfiled.id])
+        try expect(Set(reopened.captures.map(\.id)) == Set([caption.id, file.id, hidden.id, unfiled.id] + retainedLateIDs)
                    && reopened.captures.first { $0.id == caption.id }?.originalText == text
                    && reopened.captures.filter { $0.id != unfiled.id }.allSatisfy { $0.projectName == project },
                    "Every robot result reopens exactly once with its original project and caption text")
@@ -631,8 +694,10 @@ import Foundation
             let targetScreen = NSScreen.screens.first(where: { $0 !== initialScreen }) ?? initialScreen
             freshState.robotPlacement.setExternalCorner(.topLeft)
             try await Task.sleep(for: .milliseconds(70))
+            try expect(freshController.board.frame == initialFrame,
+                       "Changing robot home preserves the unplaced board before another reveal: expected=\(initialFrame), actual=\(freshController.board.frame)")
             freshController.pollPointer(at: point(.topLeft, screen: targetScreen), pressedMouseButtons: 1)
-            try expect(freshController.bin.isVisible && freshController.board.frame == initialFrame, "Opposite-corner reveal leaves the unplaced board where it opened")
+            try expect(freshController.bin.isVisible && freshController.board.frame == initialFrame, "Opposite-corner reveal leaves the unplaced board where it opened: robotVisible=\(freshController.bin.isVisible), expected=\(initialFrame), actual=\(freshController.board.frame)")
             _ = freshController.robot.draggingEntered(textDrag)
             try expect(freshController.robot.performDragOperation(textDrag), "Opposite-corner drop reaches unplaced board's handler")
             freshController.robot.concludeDragOperation(textDrag)

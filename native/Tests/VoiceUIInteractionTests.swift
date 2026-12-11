@@ -43,6 +43,10 @@ import SwiftUI
         return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
     }
     func press() -> Bool {
+        if let toggle = object as? NSSwitch, toggle.isEnabled {
+            toggle.performClick(nil)
+            return true
+        }
         let selector = NSSelectorFromString("accessibilityPerformPress")
         guard object.responds(to: selector) else { return false }
         typealias Action = @convention(c) (AnyObject, Selector) -> Bool
@@ -80,8 +84,8 @@ private final class VoiceUITrackingEvent: NSEvent {
     override var timestamp: TimeInterval { stamp }
 }
 
-/// Menu/setup/detail interactions at 400 points. Start recording, Download,
-/// Transcribe, Copy, and Show original are never pressed. The audio is silent
+/// Menu/setup/detail interactions at 400 points and a separate live recording
+/// fixture with injected inputs. No hardware or downloads. The audio is silent
 /// synthetic AAC; all data/preferences/windows belong to this process.
 @main @MainActor private final class VoiceUIInteractionTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
@@ -149,7 +153,8 @@ private final class VoiceUITrackingEvent: NSEvent {
             throw NSError(domain: "VoiceUIInteractionTests", code: 100,
                 userInfo: [NSLocalizedDescriptionKey: "Missing native control \(identifier); present: \(nodes().compactMap(\.identifier))"])
         }
-        try expect(node.press(), "\(identifier) accepts its actual native accessibility action")
+        let pressed = nodes().filter { $0.identifier == identifier }.contains { $0.press() }
+        try expect(pressed, "\(identifier) accepts its native action (\(type(of: node.object)))")
         await settle()
     }
 
@@ -176,11 +181,14 @@ private final class VoiceUITrackingEvent: NSEvent {
         let resting = try controls.map(frame)
         let restingCard = try frame(card)
         try await press("timeline-action-add")
+        let commandIDs = ["new-menu-task", "new-menu-voice", "new-menu-auto-capture"]
+        try await expectMenuTransition(commandIDs.allSatisfy { (try? frame($0)) != nil },
+                                       "All three Create commands acquire visible frames")
         await settle(250)
         let opened = try controls.map(frame)
         try expect(zip(resting, opened).allSatisfy { matches($0.0, $0.1) },
                    "Create keeps the toolbar opener, project, search and all three tabs stationary")
-        let commands = try ["new-menu-task", "new-menu-voice", "new-menu-auto-capture"].map(frame)
+        let commands = try commandIDs.map(frame)
         let bounds = commands.reduce(CGRect.null) { $0.union($1) }
         let openCard = try frame(card)
         try expect(bounds.maxY <= (opened.map(\.minY).min() ?? 0) + 1 &&
@@ -303,11 +311,350 @@ private final class VoiceUITrackingEvent: NSEvent {
             "The restored inactive action opens Auto Capture setup without creating a voice session or starting monitoring")
     }
 
+
+    /// The real recorder starts on a synthetic route. Reaching a physical
+    /// microphone or a screen stream is a fixture failure.
+    private actor SilentInput: VoiceSystemAudioInput {
+        func start() {}
+        func pause() {}
+        func close() {}
+    }
+
+    private static func checkMiniRecorder(root: URL) async throws {
+        let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("voice_ui_qa_output", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let archive = root.appendingPathComponent("Compact")
+        let store = try CaptureStore(root: archive)
+        let suite = "DaBinCompactVoiceUI.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let previews = PreviewService(store: store, defaults: defaults)
+        let theme = ThemeSettings(defaults: defaults)
+        theme.setDarkMode(false)
+        var writer: VoiceAudioFileWriter?
+        let recorder = VoiceAudioRecorder(microphoneAccess: { fatalError("No hardware in this test") },
+            systemRoute: { enabled in precondition(enabled); return .audioTap },
+            makeSystemInput: { writer = $0; return SilentInput() })
+        let state = AppState(store: store, previews: previews,
+            reminders: ReminderService(store: store, client: VoiceUIReminderClient()), voiceRecorder: recorder)
+        let corners = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: defaults, theme: theme, animateRobotTransitions: true)
+        defer { corners.shutdown(); state.autoCapture.shutdown(); previews.shutdown(); state.voiceTranscription.cancel() }
+        let recording = state.voiceRecording
+        let draft = recording.commentDraft
+        let mini = corners.compactRecording
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800)!
+        buffer.frameLength = 4_800
+        buffer.floatChannelData![0].initialize(repeating: 0, count: 4_800)
+        func sendBuffer() { writer?.append(buffer, source: .system, hostTime: VoiceAudioFileWriter.hostTime) }
+        let external = CGRect(x: -1440, y: -350, width: 1440, height: 870)
+        for point in [CGPoint(x: -1440, y: -348), CGPoint(x: 100, y: 610)] {
+            try expect(external.contains(CompactRecordingWindow.frame(topLeft: point, visible: external, editing: true)),
+                       "Opening comments keeps the whole panel in the usable display area")
+        }
+        state.openDaily()
+        corners.startWindowObservation()
+        corners.showBoard(immediate: true)
+        await settle(300)
+        state.showVoiceRecording()
+        recording.selectSources(system: true, microphone: false)
+        recording.transcribeAfterSaving = false
+        await settle(300)
+        if let content = corners.board.attachedSheet?.contentView {
+            try save(content, name: "meeting-ready-light", output: output)
+        }
+        try await press("voice-start")
+        try await expectMenuTransition(recording.isRecording && find("voice-minimize") != nil,
+                                       "Minimize is available only on a live recorder")
+        let sessionID = recording.currentSessionID
+        sendBuffer()
+        if let content = corners.board.attachedSheet?.contentView {
+            try expect(find("voice-recording-duration") != nil, "Live elapsed time remains accessible")
+            try checkTransportLayout()
+            try expect(find("voice-comment-section") != nil && find("voice-options-content") == nil
+                       && find("meeting-recording-context") == nil && find("voice-title") == nil,
+                       "Recording keeps only the robot transport and comment area in the primary panel")
+            if let sheet = corners.board.attachedSheet {
+                try expect(sheet.frame.width <= 328 && sheet.frame.height < 330,
+                           "The active robot recorder remains compact with the comment area visible")
+            }
+            try save(content, name: "recording-active", output: output)
+        }
+        try await press("voice-minimize")
+        try await expectMenuTransition(!corners.board.isVisible && mini.panel?.isVisible == true,
+                                       "Minimize finishes the sheet dismissal and tucks away the workspace")
+        guard let panel = mini.panel, let host = panel.contentView else { throw CocoaError(.coderValueNotFound) }
+        try expect(recording.currentSessionID == sessionID && recording.isRecording && corners.board.attachedSheet == nil,
+                   "Changing windows keeps the recording session alive")
+        let start = recorder.commentTime
+        sendBuffer()
+        await settle(620)
+        sendBuffer()
+        try expect(recorder.commentTime > start + 0.5 && recorder.elapsedTime > start,
+                   "Audio clock continues with no workspace visible")
+        try expect(panel.frame.height <= 55 && find("voice-meeting-note") == nil, "The initial bar has one row")
+        let ids = ["voice-mini-comment", "voice-mini-pause", "voice-mini-stop", "voice-mini-restore", "voice-mini-hide"]
+        for id in ids {
+            guard let node = find(id) else { throw CocoaError(.coderValueNotFound) }
+            try expect(!node.frame.isEmpty && panel.frame.insetBy(dx: -1, dy: -1).contains(node.frame),
+                       "The \(id) button is inside the compact bar: \(node.frame) \(panel.frame)")
+        }
+        try save(host, name: "recording-mini", output: output)
+        let top = panel.frame.maxY
+        try await press("voice-mini-comment")
+        try expect(panel.frame.maxY == top && panel.frame.height <= 130 && find("voice-meeting-note") != nil,
+                   "Comments open under the controls without moving the buttons")
+        guard let editor = panel.firstResponder as? NSTextView else {
+            throw NSError(domain: "VoiceUI", code: 201, userInfo: [NSLocalizedDescriptionKey: "Comment click must focus the native field editor"])
+        }
+        editor.insertText("Send the ", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await settle()
+        let anchor = draft.seconds
+        try expect(anchor != nil && draft.text == "Send the ", "First typed text captures the audio offset")
+        editor.insertText("updated estimate", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await settle()
+        try expect(draft.seconds == anchor && draft.text == "Send the updated estimate", "Editing keeps the first timestamp")
+        try save(host, name: "recording-mini-editing", output: output)
+        try await press("voice-mini-restore")
+        try await expectMenuTransition(corners.board.isVisible && find("voice-recording-panel") != nil && mini.panel == nil,
+                                       "Restore shows one full recorder")
+        try expect(draft.seconds == anchor && draft.text == "Send the updated estimate", "Restore preserves the unsent draft")
+        try await press("voice-add-meeting-note")
+        try expect(recording.meetingNotes.first?.seconds == anchor && draft.text.isEmpty, "Submit preserves the original timestamp")
+        try await press("voice-pause-resume")
+        try expect(recording.isPaused, "Pausing before minimizing freezes capture")
+        let paused = recorder.commentTime
+        guard let sheet = corners.board.attachedSheet else { throw CocoaError(.coderValueNotFound) }
+        try checkTransportLayout()
+        if let content = sheet.contentView {
+            try save(content, name: "recording-paused", output: output)
+        }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                characters: "m", charactersIgnoringModifiers: "m", isARepeat: false, keyCode: 46) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            NSApp.sendEvent(event)
+        }
+        try await expectMenuTransition(!corners.board.isVisible && find("voice-mini-comment") != nil, "Command-M minimizes while paused")
+        try await press("voice-mini-comment")
+        guard let second = mini.panel, let secondHost = second.contentView,
+              let secondEditor = second.firstResponder as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+        secondEditor.insertText("לשלוח את ההצעה", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await settle()
+        try expect(draft.seconds == paused && recorder.commentTime == paused, "Paused comments exclude the paused interval")
+        guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: second.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) else { throw CocoaError(.coderValueNotFound) }
+        second.sendEvent(enter)
+        await settle()
+        try expect(recording.meetingNotes.count == 2 && recording.meetingNotes.last?.text == "לשלוח את ההצעה",
+                   "Return saves the Hebrew comment exactly once")
+        let receipts = try VoicePendingArchive(archiveRoot: archive).discover()
+        try expect(receipts.first?.meeting?.notes == recording.meetingNotes, "Recovery already contains both accepted comments")
+        theme.setDarkMode(true)
+        await settle()
+        try save(secondHost, name: "recording-mini-paused", output: output)
+        try await press("voice-mini-pause")
+        try expect(recording.isRecording && recording.currentSessionID == sessionID, "Resume on mini continues the same session")
+        sendBuffer()
+        draft.update(String(repeating: "x", count: 1_201), at: recorder.commentTime)
+        await settle()
+        try await press("voice-add-meeting-note")
+        try expect(draft.error != nil && draft.text.count == 1_201 && recording.meetingNotes.count == 2, "Rejected comments stay editable")
+        draft.update("", at: recorder.commentTime)
+        draft.update("Follow up tomorrow", at: recorder.commentTime)
+        try await press("voice-mini-comment")
+        try expect(second.frame.height <= 55 && draft.text == "Follow up tomorrow", "Folding comments keeps a draft")
+        try await press("voice-mini-hide")
+        try expect(mini.panel == nil && recording.isRecording && !corners.board.isVisible, "Hide leaves recording running")
+        sendBuffer()
+        corners.showBoard(immediate: true)
+        await settle()
+        try await press("timeline-voice-recording")
+        try await press("voice-minimize")
+        try await expectMenuTransition(!corners.board.isVisible && find("voice-meeting-note") != nil,
+                                       "The recording indicator reopens the same draft after hiding")
+        try expect(recording.currentSessionID == sessionID && draft.text == "Follow up tomorrow", "No new recording on reopen")
+        sendBuffer()
+        try await press("voice-mini-stop")
+        try await expectMenuTransition(recording.savedCaptureID != nil && !recording.isSaving, "Mini Stop & save archives the recording")
+        try expect(!corners.board.isVisible && store.captures.count == 1, "Saving in compact mode leaves the user's workspace alone")
+        let saved = try CaptureStore(root: archive)
+        guard let metadata = saved.captures.first?.voiceMetadata, let notes = metadata.meeting?.notes else { throw CocoaError(.coderValueNotFound) }
+        try expect(notes.count == 3 && notes == recording.meetingNotes && notes[2].text == "Follow up tomorrow"
+                   && notes[0].seconds == anchor && notes[1].seconds == paused && notes[2].seconds <= metadata.duration,
+                   "The finished recording retains each comment once with a playable offset")
+        try await press("voice-mini-restore")
+        try await press("voice-open-caption")
+        try await expectMenuTransition(find("voice-comment-time-" + notes[1].id.uuidString) != nil,
+                                       "Reopened comments have playback buttons")
+        state.openDaily()
+        state.showVoiceRecording()
+        recording.makeMeeting = false
+        recording.selectSources(system: true, microphone: false)
+        recording.transcribeAfterSaving = false
+        await settle(280)
+        try await press("voice-start")
+        try expect(recording.isRecording && draft.text.isEmpty && recording.meetingNotes.isEmpty, "A new memo starts clean")
+        if let content = corners.board.attachedSheet?.contentView {
+            try checkTransportLayout()
+            try save(content, name: "recording-memo-dark", output: output)
+        }
+        sendBuffer()
+        draft.update("Voice memo idea", at: recorder.commentTime)
+        await settle()
+        try await press("voice-add-meeting-note")
+        sendBuffer()
+        try await press("voice-stop-save")
+        try await expectMenuTransition(recording.savedCaptureID != nil && !recording.isSaving, "A plain memo also saves comments")
+        guard let memo = recording.savedCaptureID.flatMap({ store.currentCapture(id: $0) }),
+              let memoMetadata = memo.voiceMetadata else { throw CocoaError(.coderValueNotFound) }
+        try expect(memoMetadata.meeting == nil && memoMetadata.memoComments?.first?.text == "Voice memo idea"
+                   && memoMetadata.searchIndexText.contains("Voice memo idea"), "Comments do not enable meetings for a memo")
+        try state.voiceTranscription.meetingAssistant.promote(memo)
+        try expect(memo.voiceMetadata?.meeting?.notes == memoMetadata.memoComments && memo.voiceMetadata?.memoComments == nil,
+                   "Promoting the memo keeps all original timestamps exactly once")
+        try await press("voice-panel-close")
+        let task = try store.capture(text: "Update the budget")[0]
+        try store.convertToTask(task)
+        try store.setOrganization(task, pinned: false, projectName: "Example project")
+        state.showVoiceRecording(parentTask: task)
+        await settle(300)
+        try await press("voice-start")
+        sendBuffer()
+        try await press("voice-minimize")
+        try await expectMenuTransition(!corners.board.isVisible && mini.panel?.isVisible == true, "A task memo can also be minimized")
+        try await press("voice-mini-comment")
+        guard let taskEditor = mini.panel?.firstResponder as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+        taskEditor.insertText("Check the total", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await settle()
+        sendBuffer()
+        try await press("voice-mini-stop")
+        try await expectMenuTransition(recording.savedCaptureID != nil && !recording.isSaving, "A task recording saves while minimized")
+        let attachments = store.attachments(for: task)
+        try expect(attachments.count == 1 && attachments[0].projectName == task.projectName
+                   && attachments[0].voiceMetadata?.memoComments?.first?.text == "Check the total"
+                   && attachments[0].voiceMetadata?.meeting == nil, "Mini stop preserves the original parent task and comment")
+        corners.shutdown()
+        try expect(mini.panel == nil && state.onMinimizeRecording == nil, "Disposal removes the mini panel and callback")
+    }
+
+    private static func checkTransportLayout() throws {
+        guard let pause = find("voice-pause-resume")?.frame, let stop = find("voice-stop-save")?.frame,
+              let minimize = find("voice-minimize")?.frame, let close = find("voice-panel-close")?.frame else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try expect(!pause.isEmpty && !stop.isEmpty && abs(pause.midY - stop.midY) < 2 &&
+                   abs(pause.width - stop.width) < 2 && !pause.intersects(stop),
+                   "Pause or Resume and Stop have balanced, separate targets")
+        try expect(!minimize.isEmpty && !close.isEmpty && !minimize.intersects(close),
+                   "Minimize and Hide remain separate accessible controls")
+    }
+
+    private static func checkTranscriptReader(_ capture: Capture, metadata: VoiceCaptionMetadata,
+                                              state: AppState, hosting: NSView, output: URL) async throws {
+        let store = state.store
+        let segmentID = "voice-seek-" + metadata.segments[0].id.uuidString
+        guard let player = find("voice-playback-toggle")?.frame,
+              let seek = find(segmentID)?.frame, let window = hosting.window else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try expect(!player.isEmpty && !seek.isEmpty && !player.intersects(seek) &&
+                   window.frame.contains(player) && window.frame.contains(seek),
+                   "Playback and the passage time are reachable without scrolling")
+        try expect(find("detail-section-recap") == nil, "A plain memo has no empty recap tab")
+        try await press("voice-edit-transcript")
+        try expect(find("voice-transcript-editor") != nil && find("voice-save-transcript") != nil,
+                   "Transcript edit mode has a single editor and a clear save action")
+        try await press("voice-save-transcript")
+        try expect(capture.voiceMetadata == metadata && find(segmentID) != nil,
+                   "Saving unchanged text preserves the speaker timeline")
+
+        var sample = metadata
+        sample.meeting = MeetingNotes(automaticRecap: false)
+        sample.segments = [
+            VoiceTranscriptSegment(startTime: 0, endTime: 1, speaker: "Speaker 1", text: "Can you send the proof today?"),
+            VoiceTranscriptSegment(startTime: 1, endTime: 2, speaker: "Speaker 2", text: "Yes, I’ll send the blue version.")
+        ]
+        sample.transcript = sample.segments.map(\.text).joined(separator: "\n")
+        try store.updateVoiceMetadata(sample, for: capture)
+        await settle(300)
+        let ids = ["preview", "recap", "reminder", "comments", "details"]
+        let tabs = ids.compactMap { find("detail-section-" + $0)?.frame }
+        try expect(tabs.count == ids.count && tabs.allSatisfy { !$0.isEmpty && window.frame.contains($0) }
+                   && zip(tabs, tabs.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.5 },
+                   "All five tabs have non-overlapping targets at minimum width")
+        let first = "voice-seek-" + sample.segments[0].id.uuidString
+        try await press(first)
+        try await expectMenuTransition(find("voice-playback-toggle")?.label.contains("Pause") == true,
+                                       "Passage time starts the archived silent recording")
+        try save(hosting, name: "transcript-playing-400", output: output)
+        try await press("detail-section-recap")
+        await settle(220)
+        try save(hosting, name: "transcript-recap-400", output: output)
+        try expect(find("meeting-recap-options") != nil
+                   && (find("meeting-generate-recap") != nil) == LocalAssistancePreference.isEnabled()
+                   && find(first) == nil &&
+                   find("voice-playback-toggle")?.frame == player,
+                   "Recap respects AI consent, replaces the transcript and keeps the player fixed. Recap \(find("meeting-recap-options") != nil), passage \(find(first) != nil), player \(player) → \(String(describing: find("voice-playback-toggle")?.frame)), focus \(state.detailFocus ?? "none")")
+        if find("voice-playback-toggle")?.label.contains("Pause") == true { try await press("voice-playback-toggle") }
+        try await press("detail-section-preview")
+        try expect(find(first) != nil && find("meeting-recap-options") == nil, "Transcript restores the conversation")
+        try await press("voice-edit-transcript")
+        guard let editor = window.firstResponder as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+        let correction = "Send the revised proof today."
+        try expect(editor.string == sample.transcript, "Keyboard focus enters the transcript editor: \(editor.string.prefix(120))")
+        editor.insertText(correction, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        await settle(100)
+        try save(hosting, name: "transcript-editor-400", output: output)
+        try await press("voice-save-transcript")
+        await settle(180)
+        try save(hosting, name: "transcript-edited-400", output: output)
+        try expect(capture.voiceMetadata?.editedTranscript == correction && find(first) == nil &&
+                   capture.voiceMetadata?.segments == sample.segments, "Edited text is separate from original timing. Edit \(capture.voiceMetadata?.editedTranscript ?? "none"), seek \(find(first) != nil)")
+        try await press("voice-show-original")
+        try expect(find(first) != nil && find("voice-edit-transcript") == nil,
+                   "Original speaker turns and play links remain available after editing")
+        try await press("voice-show-edited")
+        try expect(find("voice-transcript-text") != nil && find(first) == nil, "Returning to the edit hides unrelated timestamps")
+        try await press("voice-edit-transcript")
+        try await press("voice-cancel-edit")
+        try expect(capture.voiceMetadata?.editedTranscript == correction, "Cancel leaves the saved edit intact")
+
+        sample.meeting?.language = .hebrew
+        sample.diarizationPerformed = false
+        sample.segments = [VoiceTranscriptSegment(startTime: 0, endTime: 2,
+            text: "החלטנו לבחור בכריכה הכחולה ולשלוח לצוות העיצוב את הגרסה הסופית עד יום חמישי.")]
+        sample.transcript = sample.segments[0].text
+        try store.updateVoiceMetadata(sample, for: capture)
+        await settle(240)
+        try expect(find("voice-seek-" + sample.segments[0].id.uuidString) != nil &&
+                   nodes().contains { $0.label.contains("החלטנו") }, "Hebrew text is readable and keeps its playback time")
+        try save(hosting, name: "transcript-hebrew-400", output: output)
+        sample.segments = (0..<45).map { i in
+            VoiceTranscriptSegment(startTime: Double(i) * 0.04, endTime: Double(i + 1) * 0.04,
+                                   text: "משפט \(i + 1)")
+        }
+        sample.transcript = sample.segments.map(\.text).joined(separator: "\n")
+        try store.updateVoiceMetadata(sample, for: capture)
+        await settle(220)
+        try await press("voice-more-segments")
+        try expect(find("voice-more-segments") == nil && find("voice-playback-toggle")?.frame == player,
+                   "Paging the conversation retains the pinned player")
+        try store.updateVoiceMetadata(metadata, for: capture)
+        await settle(200)
+    }
+
     private static func run() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinVoiceUI-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         try await checkHeaderOwnership(root: root)
+        try await checkMiniRecorder(root: root)
         let suite = "DaBinVoiceUI.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -361,8 +708,8 @@ private final class VoiceUITrackingEvent: NSEvent {
         try expect(state.voiceRecording.phase == .idle && state.voiceRecording.recorder.recoverableDirectoryURL == nil,
                    "Opening the workspace does not initialize recording hardware or a pending audio session")
         try await press("timeline-action-add")
-        try expect(find("new-menu-task") != nil && find("new-menu-voice") != nil && find("new-menu-auto-capture") != nil,
-                   "Click opens New task, Voice recording and Auto Capture choices together")
+        try await expectMenuTransition(find("new-menu-task") != nil && find("new-menu-voice") != nil && find("new-menu-auto-capture") != nil,
+                   "Click opens New task, Meeting assistant and Auto Capture choices together")
         try await press("new-menu-task")
         try expect(state.route == .newTask && !state.showingVoiceRecording,
                    "The preserved New task menu action opens the existing task editor")
@@ -371,32 +718,79 @@ private final class VoiceUITrackingEvent: NSEvent {
         try await press("new-menu-voice")
         try expect(state.showingVoiceRecording && find("voice-recording-panel") != nil,
                    "The voice choice opens its actual setup panel")
-        try expect(state.voiceRecording.includeMicrophone && find("voice-include-microphone") != nil
-            && nodes().contains { $0.label.contains("Sound played by your Mac") },
-                   "Setup defaults to Mac audio plus microphone and states both sources")
-        try expect(find("voice-start") != nil && state.voiceRecording.phase == .idle
-            && !state.voiceRecording.hasActiveSession && state.voiceRecording.recorder.recoverableDirectoryURL == nil,
-                   "Viewing setup leaves Start explicit and requests no recording session")
-        guard let start = find("voice-start"),
-              let optionalModels = find("voice-download-models") ?? find("voice-download-speaker-models") ?? find("voice-model-licenses"),
-              let sheet = window.attachedSheet, let sheetContent = sheet.contentView else {
+        try expect(state.voiceRecording.makeMeeting && state.voiceRecording.includeMicrophone
+                   && find("voice-recording-stage") != nil && find("voice-comment-section") != nil
+                   && find("voice-meeting-note") != nil && find("voice-recording-ready") != nil,
+                   "The assistant opens with the robot recorder and visible comment area")
+        try expect(find("voice-title") == nil && find("voice-include-microphone") == nil
+                   && find("voice-model-options") == nil && find("voice-meeting-language") == nil
+                   && find("voice-input-summary") == nil && find("meeting-recording-context") == nil
+                   && find("voice-meeting-project-context") == nil && find("voice-options-content") == nil,
+                   "Sources, language, context and model options stay hidden from the primary recorder")
+        guard let start = find("voice-start"), let sheet = window.attachedSheet, let sheetContent = sheet.contentView else {
             throw NSError(domain: "VoiceUIInteractionTests", code: 102,
-                userInfo: [NSLocalizedDescriptionKey: "Voice setup must expose its own Start and optional model controls in the presented sheet"])
+                userInfo: [NSLocalizedDescriptionKey: "Meeting setup must expose Start recording in the presented sheet"])
         }
-        var readingViewports: [CGRect] = []
-        func collectViewports(_ view: NSView) {
-            if let scroll = view as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor,
-               scroll.documentView != nil, scroll.contentView.bounds.height > 1 {
-                readingViewports.append(sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil)))
-            }
-            view.subviews.forEach(collectViewports)
+        try expect(!start.frame.isEmpty && sheet.frame.insetBy(dx: -1, dy: -1).contains(start.frame)
+                   && sheet.frame.height < 300 && sheet.frame.width <= 328,
+                   "Start is fully visible in the compact sheet without scrolling. Start: \(start.frame). Sheet: \(sheet.frame)")
+        try expect(state.voiceRecording.phase == .idle && !state.voiceRecording.hasActiveSession
+                   && state.voiceRecording.recorder.recoverableDirectoryURL == nil,
+                   "Showing the recorder never starts an audio session")
+        try save(sheetContent, name: "meeting-ready-400", output: output)
+        let compactFrame = sheet.frame
+        try await press("voice-recording-options")
+        try expect(find("voice-title") != nil && find("voice-include-microphone") != nil
+                   && find("voice-meeting-mode") != nil && find("voice-model-options") != nil,
+                   "Recording options expose title, audio, voice memo mode and model setup on demand")
+        try expect(find("voice-test-inputs") != nil && find("voice-include-mac") != nil,
+                   "Check the selected sources before saving a meeting")
+        try expect(find("voice-meeting-project-context") != nil && find("voice-meeting-context-brief") != nil,
+                   "Recording options expose local context scope and the saved agenda/terminology brief")
+        await settle(250)
+        try save(sheetContent, name: "meeting-options-400", output: output)
+        guard let optionsStart = find("voice-start"), let firstSource = find("voice-include-mac"),
+              let secondSource = find("voice-include-microphone") else { throw CocoaError(.coderValueNotFound) }
+        try expect(sheet.frame.insetBy(dx: -1, dy: -1).contains(optionsStart.frame)
+                   && abs(sheet.frame.width - compactFrame.width) < 1 && abs(sheet.frame.height - compactFrame.height) < 1
+                   && !firstSource.frame.isEmpty && !secondSource.frame.isEmpty
+                   && !firstSource.frame.intersects(secondSource.frame),
+                   "Options open separately while the compact robot recorder keeps its dimensions and Start control")
+        if let popover = NSApp.windows.first(where: { $0 !== window && $0 !== sheet && $0.isVisible && $0.frame.contains(firstSource.frame) }),
+           let content = popover.contentView {
+            try save(content, name: "meeting-options-popover", output: output)
         }
-        collectViewports(sheetContent)
-        try expect(!start.frame.isEmpty && !optionalModels.frame.isEmpty
-            && readingViewports.contains { $0.insetBy(dx: -1, dy: -1).contains(start.frame) }
-            && start.frame.minY >= optionalModels.frame.maxY,
-            "Start is fully visible in setup's actual native reading viewport and comes before optional model setup; start=\(start.frame), optional=\(optionalModels.frame), viewports=\(readingViewports)")
-        if let sheet = window.attachedSheet?.contentView { try save(sheet, name: "voice-setup-400", output: output) }
+        try await press("voice-include-mac")
+        try expect(!state.voiceRecording.includeSystemAudio && state.voiceRecording.includeMicrophone && !state.voiceRecording.hasActiveSession,
+                   "Microphone-only setup remains passive")
+        try await press("voice-include-mac")
+        try await press("voice-include-microphone")
+        try expect(state.voiceRecording.includeSystemAudio && !state.voiceRecording.includeMicrophone,
+                   "A Mac-only meeting does not require microphone access")
+        try await press("voice-include-microphone")
+        if #available(macOS 26, *) {
+            try expect(find("voice-meeting-language") != nil && find("voice-meeting-auto-recap") != nil,
+                       "The drawer keeps language and recap settings available")
+            try await press("voice-language-hebrew")
+            try expect(state.voiceRecording.meetingLanguage == .hebrew && find("voice-input-summary") == nil,
+                       "Hebrew is selected without adding a settings summary to the recorder")
+            try await press("voice-language-english")
+            try expect(state.voiceRecording.meetingLanguage == .english && find("voice-input-summary") == nil,
+                       "Switching back to English restores the language before recording")
+        }
+        try await press("voice-meeting-mode")
+        try expect(!state.voiceRecording.makeMeeting && find("voice-meeting-language") == nil &&
+                   find("voice-auto-transcribe") != nil, "Memo mode only exposes relevant choices")
+        try await press("voice-meeting-mode")
+        try expect(state.voiceRecording.makeMeeting && !state.voiceRecording.hasActiveSession,
+                   "Restoring meeting mode keeps audio idle")
+        try await press("voice-options-close")
+        try await expectMenuTransition(find("voice-title") == nil && find("voice-start") != nil
+                                       && find("voice-test-inputs") == nil,
+                                       "Closing options restores the short recorder without hiding Start")
+        try expect(find("voice-comment-section") != nil && find("voice-options-content") == nil
+                   && abs(sheet.frame.height - compactFrame.height) < 1,
+                   "Closing options leaves only the recorder and comments at the original compact size")
         try await press("voice-panel-close")
         try expect(!state.showingVoiceRecording && state.voiceRecording.phase == .idle && store.captures.count == 1,
                    "Closing setup creates no audio, caption or capture-state change")
@@ -417,18 +811,137 @@ private final class VoiceUITrackingEvent: NSEvent {
             find("detail-section-" + $0) != nil
         } && find("detail-pane-comments") != nil,
                    "Voice captions expose the four caption tabs and inline comments under the recording")
-        try expect(nodes().contains { $0.label.contains(metadata.transcript) }
-            && nodes().contains { $0.label.contains("Speaker 1") },
+        let detailLabels = nodes().map(\.label).filter { !$0.isEmpty }
+        if !detailLabels.contains(where: { $0.contains(metadata.transcript) })
+            || !detailLabels.contains(where: { $0.contains("Speaker 1") }) {
+            try save(hosting, name: "voice-transcript-diagnostic-400", output: output)
+            print("Voice detail labels: \(detailLabels)")
+        }
+        try expect(detailLabels.contains { $0.contains(metadata.transcript) }
+            && detailLabels.contains { $0.contains("Speaker 1") },
                    "Saved text and anonymous speaker labels remain visible in the native detail")
         try expect(find("voice-copy-transcript") != nil && find("detail-action-show-original") != nil,
                    "Transcript copy and original access remain available without invoking the clipboard or an external app")
         try save(hosting, name: "voice-caption-detail-400", output: output)
+        try await checkTranscriptReader(capture, metadata: metadata, state: state, hosting: hosting, output: output)
+        var meetingMetadata = metadata
+        meetingMetadata.meeting = MeetingNotes(notes: [MeetingNote(text: "Draft https://example.com/blue", seconds: 1)],
+            recap: MeetingRecap(summary: "Review the blue proof", decisions: ["Use the larger format"], followUps: [
+                MeetingFollowUp(title: "Send revised illustration", evidence: metadata.transcript, seconds: 0,
+                                owner: "Speaker 1", duePhrase: "on Thursday")
+            ], headline: "Illustration proof and print format"))
+        try store.updateVoiceMetadata(meetingMetadata, for: capture)
+        await settle(350)
+        try expect(find("detail-section-recap") != nil && find("voice-edit-transcript") != nil &&
+                   find("meeting-recap-options") == nil, "A saved recap leaves the current transcript in place")
+        try await press("detail-section-recap")
+        await settle(200)
+        try expect(find("meeting-recap-options") != nil && find("meeting-summary") != nil
+            && find("meeting-mentioned-link") != nil, "Saved meeting shows its recap and an accessible web link")
+        try expect(find("meeting-add-follow-up") != nil && find("meeting-review-follow-up") != nil
+                   && find("meeting-edit-summary") == nil,
+                   "The recap shows one-click task creation and keeps editing tools secondary")
+        try expect(find("meeting-headline") != nil && find("meeting-action-items") != nil && find("meeting-action-context") != nil,
+                   "The meeting has a topic header, an action list, and context for the task")
+        try save(hosting, name: "meeting-action-items-400", output: output)
+        guard let create = find("meeting-add-follow-up")?.frame, let plan = find("meeting-review-follow-up")?.frame,
+              let play = find("meeting-action-time")?.frame, let player = find("voice-playback-toggle")?.frame else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try expect(create.height >= 28 && create.minY > player.maxY && !create.intersects(plan)
+                   && !plan.intersects(play) && abs(plan.midY - play.midY) < 2,
+                   "At 400 points, task creation clears the pinned player and planning aligns with playback. \(create) \(plan) \(play) \(player)")
+        try await press("meeting-review-follow-up")
+        await settle(300)
+        try expect(find("meeting-follow-up-title") != nil && find("meeting-create-follow-up") != nil,
+                   "The planning option opens an editable task review")
+        if let sheet = hosting.window?.attachedSheet, let content = sheet.contentView {
+            try save(content, name: "meeting-plan-task", output: output)
+        }
+        guard nodes().first(where: { $0.label == "Cancel" && $0.press() }) != nil else {
+            throw NSError(domain: "VoiceUIInteractionTests", code: 112, userInfo: [NSLocalizedDescriptionKey: "Missing task planning cancel button"])
+        }
+        await settle(350)
+        try expect(!store.captures.contains { $0.taskPlanning?.assistanceOrigin?.sourceID == capture.id },
+                   "Cancelling task planning makes no task")
+        if let meeting = meetingMetadata.meeting {
+            let section = MeetingCaptionSection(state: state, capture: capture, store: store,
+                assistant: state.voiceTranscription.meetingAssistant, meeting: meeting, seek: { _ in })
+                .padding(12).frame(width: 400).fixedSize(horizontal: false, vertical: true)
+                .background(Palette.background)
+            let sample = NSHostingView(rootView: section)
+            let preview = NSWindow(contentRect: CGRect(origin: .zero, size: sample.fittingSize),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            preview.isReleasedWhenClosed = false
+            preview.contentView = sample
+            defer { preview.contentView = nil; preview.close() }
+            await settle(120)
+            try expect(sample.bounds.width == 400 && sample.bounds.height > 180,
+                       "The native recap lays out vertically in the minimum workspace width")
+            try save(sample, name: "meeting-section-400", output: output)
+            let hebrew = MeetingNotes(language: .hebrew,
+                notes: [MeetingNote(text: "לבדוק את פרטי ההדפסה", seconds: 1)],
+                recap: MeetingRecap(summary: "בחרנו בכריכה הכחולה ובפורמט הגדול.",
+                    decisions: ["להשתמש בפורמט הגדול"],
+                    followUps: [MeetingFollowUp(title: "לשלוח את האיור המעודכן לאישור",
+                        evidence: "נשלח את האיור המעודכן ביום חמישי.", seconds: 1)],
+                    headline: "בחירת הכריכה והכנת האיור להדפסה"))
+            let localized = MeetingCaptionSection(state: state, capture: capture, store: store,
+                assistant: state.voiceTranscription.meetingAssistant, meeting: hebrew, seek: { _ in })
+                .padding(12).frame(width: 328).fixedSize(horizontal: false, vertical: true)
+                .background(Palette.background)
+            let narrow = NSHostingView(rootView: localized)
+            preview.appearance = NSAppearance(named: .aqua)
+            preview.contentView = narrow
+            preview.setContentSize(narrow.fittingSize)
+            await settle(150)
+            try expect(narrow.bounds.width == 328 && narrow.bounds.height > 180,
+                       "A Hebrew recap and action fit in the inset detail column")
+            try save(narrow, name: "meeting-section-hebrew-328", output: output)
+        }
+        try await press("meeting-add-follow-up")
+        let quickTask = store.captures.first { $0.taskPlanning?.assistanceOrigin?.sourceID == capture.id }
+        try expect(quickTask?.title == "Send revised illustration" && quickTask?.reminderAt == nil
+                   && quickTask?.taskPlanning?.deadline == nil && find("meeting-open-follow-up") != nil,
+                   "A single native action creates the task without guessing dates or reopening a form")
+        try save(hosting, name: "meeting-task-created-400", output: output)
+        try await press("meeting-open-follow-up")
+        try expect(state.selectedCapture?.id == quickTask?.id && !capture.isTask, "Open task goes to the linked task and preserves the recording")
+        state.openCapture(capture.id, focus: "meeting-recap")
+        await settle(350)
+        var summaryOnly = meetingMetadata
+        summaryOnly.meeting?.recap?.followUps = []
+        try store.updateVoiceMetadata(summaryOnly, for: capture)
+        await settle(300)
+        try await press("meeting-task-from-summary")
+        await settle(350)
+        guard let sheet = hosting.window?.attachedSheet, let editor = sheet.firstResponder as? NSTextView else {
+            throw NSError(domain: "VoiceUIInteractionTests", code: 112, userInfo: [NSLocalizedDescriptionKey: "The new meeting task title should receive keyboard focus"])
+        }
+        editor.insertText("Arrange another proof", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        await settle(200)
+        if let content = sheet.contentView { try save(content, name: "meeting-summary-task", output: output) }
+        try await press("meeting-create-follow-up")
+        await settle(350)
+        try expect(state.selectedCapture?.title == "Arrange another proof"
+            && state.selectedCapture?.taskPlanning?.assistanceOrigin?.sourceID == capture.id,
+            "A user-entered task links to a summary even when there were no inferred actions")
+        try store.updateVoiceMetadata(meetingMetadata, for: capture)
+        state.openCapture(capture.id, focus: "meeting-recap")
+        await settle(350)
+        try expect(find("meeting-open-follow-up") != nil && find("meeting-add-follow-up") == nil,
+                   "Reopening the same action offers its linked task instead of a duplicate")
         try await press("capture-convert-to-task-" + capture.id.uuidString)
-        try expect(capture.isTask && capture.voiceMetadata == metadata, "Make task preserves the voice metadata and transcript")
+        try expect(capture.isTask && capture.voiceMetadata == meetingMetadata, "Make task preserves the voice transcript, recap and personal notes")
         await settle(250)
         try expect(find("voice-caption-detail") != nil && find("voice-playback-toggle") != nil,
                    "Task conversion retains the same usable voice preview and playback controls")
         try save(hosting, name: "voice-task-detail-400", output: output)
+        try await press("voice-inline-recap")
+        try expect(find("meeting-summary") != nil && find("voice-playback-toggle") != nil,
+                   "A converted task has the same recap and audio")
+        try await press("voice-inline-transcript")
+        try expect(find("voice-copy-transcript") != nil, "The inline reader can return to transcript mode")
         guard let managed = store.managedURL(for: capture) else { throw CocoaError(.fileReadNoSuchFile) }
         let savedBytes = try Data(contentsOf: managed)
         try expect(savedBytes == original && state.voiceRecording.phase == .idle,
@@ -537,12 +1050,39 @@ private final class VoiceUITrackingEvent: NSEvent {
             "hoverCancelledOnExit": true,
             "recordingRemainedIdle": state.voiceRecording.phase == .idle,
             "originalBytesPreserved": savedBytes == original,
-            "scope": "Fictional saved voice card/detail/task, real menu/setup actions; no Start, Download, Transcribe, Copy or external opening"]
+            "scope": "Compact recording with synthetic Mac input, timestamped comments, real menu/setup, fictional saved voice card/detail/task"]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
             .write(to: output.appendingPathComponent("report.json"), options: .atomic)
         try expect(hoverOpened, "Hovering plus opens the same choices without clicking or requesting input permissions")
         try expect(state.voiceRecording.phase == .idle && state.voiceRecording.recorder.recoverableDirectoryURL == nil,
                    "Hover only exposes choices; it never starts audio capture")
-        print("PASS: \(checks) 400-point voice menu, setup, saved transcript, selection and task-preservation interactions; \(output.path)")
+        try await checkContextPreview(root: root, output: output)
+        print("PASS: \(checks) 400-point voice menu, setup, local context, saved transcript, selection and task-preservation interactions; \(output.path)")
+    }
+
+    private static func checkContextPreview(root: URL, output: URL) async throws {
+        let store = try CaptureStore(root: root.appendingPathComponent("ContextArchive"))
+        try store.workspace.setScratchpad(text: "Cedar journal uses a CMYK press proof. Maya handles printing.", project: "Cedar")
+        try store.workspace.setScratchpad(text: "UNRELATED_CONTEXT_SENTINEL", project: "Other")
+        let view = MeetingContextPreview(store: store, project: "Cedar", query: "Cedar CMYK proof")
+            .padding(12).frame(width: 360).fixedSize(horizontal: false, vertical: true).background(Palette.background)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 100, y: 100), size: host.fittingSize),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Fictional local meeting context"
+        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        await settle(250)
+        try await primeAccessibility()
+        try await press("meeting-preview-context")
+        for _ in 0..<160 where find("meeting-context-sources") == nil { await settle(50) }
+        try expect(find("meeting-context-sources") != nil, "Prepare context through the actual native button without recording")
+        window.setContentSize(host.fittingSize)
+        await settle(100)
+        let labels = nodes().map(\.label).joined(separator: "\n")
+        try expect(labels.contains("CMYK press proof") && !labels.contains("UNRELATED_CONTEXT_SENTINEL"),
+                   "Native context preview shows source-backed same-project text")
+        try save(host, name: "meeting-context-preview-360", output: output)
+        try expect(store.captures.isEmpty, "Preparing context creates no recording, generated recap or task")
     }
 }

@@ -1,181 +1,299 @@
 import SwiftUI
 
-/// The panel is only a control surface. The coordinator owns audio and saving,
-/// so closing it never throws away a meeting or silently stops its recording.
+/// The coordinator owns the recording. This panel can be hidden at any time.
 @MainActor
 struct VoiceRecordingPanel: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: AppState
     @ObservedObject private var recording: VoiceRecordingCoordinator
     @ObservedObject private var transcription: VoiceTranscriptionController
-    @Environment(\.daBinAccent) private var accent
+    let minimize: () -> Void
+    @State private var optionsOpen = false
+    @State private var openAfterSaving = false
 
-    init(state: AppState) {
+    init(state: AppState, minimize: @escaping () -> Void) {
+        self.minimize = minimize
         self.state = state
         recording = state.voiceRecording
         transcription = state.voiceTranscription
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "waveform").font(.system(size: 22)).foregroundStyle(accent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Voice caption").font(.system(size: 19, weight: .semibold))
-                    Text(recording.projectName ?? "Unfiled").font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Button { state.showingVoiceRecording = false } label: {
-                    Image(systemName: "xmark").frame(width: 28, height: 28)
-                }.readerButtonStyle(.plain, iconOnly: true).accessibilityLabel("Hide recording controls")
-                    .accessibilityIdentifier("voice-panel-close")
-            }.padding(workspaceStyle.usesRoundedSurfaces ? 14 : 20)
-            if workspaceStyle == .classic { Divider() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let id = recording.savedCaptureID, let capture = state.store.captures.first(where: { $0.id == id }) {
-                        saved(capture)
-                    } else if recording.hasActiveSession {
-                        active
-                    } else {
-                        setup
-                    }
-                    if let error = recording.errorMessage {
-                        Text(error).font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled)
-                            .accessibilityIdentifier("voice-recording-error")
-                        if (recording.recorder.result != nil || recording.recorder.recoverableDirectoryURL != nil)
-                            && recording.savedCaptureID == nil {
-                            Button("Retry saving") { Task { await recording.retrySaving() } }
-                        }
-                    }
-                    if !recording.hasActiveSession && !recording.recoverableSessions.isEmpty {
-                        recovery
-                    }
-                }.padding(workspaceStyle.usesRoundedSurfaces ? 14 : 20)
-            }
-        }.frame(width: 380).frame(maxHeight: 620)
-            .foregroundStyle(Palette.foreground).background(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdrop : Palette.background)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("voice-recording-panel")
-            .task { await transcription.refreshAvailability() }
-            .onExitCommand { state.showingVoiceRecording = false }
+    private var savedCapture: Capture? {
+        recording.savedCaptureID.flatMap { state.store.currentCapture(id: $0) }
     }
 
-    private var setup: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            TextField("Meeting or recording name (optional)", text: $recording.title)
-                .textFieldStyle(.roundedBorder).accessibilityIdentifier("voice-title")
-                .onChange(of: recording.title) { _, value in
-                    if value.count > 500 { recording.title = String(value.prefix(500)) }
-                }
-            Label("Sound played by your Mac", systemImage: "speaker.wave.2")
-                .font(.system(size: 13, weight: .medium))
-            Toggle("Include my microphone", isOn: $recording.includeMicrophone)
-                .accessibilityIdentifier("voice-include-microphone")
-            Text("Use headphones for meetings to reduce echo. Let everyone know before recording.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Text("Saved on this Mac. Up to 1 hour or 1 GB of recorded audio per session. Protected audio may be unavailable. macOS asks for audio and microphone access when you start.")
-                .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            if transcription.availability?.speechModelsReady == true {
-                Toggle("Transcribe after saving", isOn: $recording.transcribeAfterSaving)
-                    .font(.system(size: 12)).accessibilityIdentifier("voice-auto-transcribe")
+    private var showsSetup: Bool { !recording.hasActiveSession && savedCapture == nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            if let capture = savedCapture {
+                saved(capture)
+            } else if recording.checkingAudio {
+                ProgressView("Checking audio…").frame(maxWidth: .infinity)
+                Button("Cancel test") { Task { await recording.cancelAudioCheck() } }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
+            } else if recording.hasActiveSession {
+                active
+            } else {
+                MeetingRecorderStage(recording: recording, summary: inputSummary)
+                ready
+                comments
             }
-            Button { Task { await recording.start() } } label: {
-                Label("Start recording", systemImage: "record.circle")
-                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity).padding(.vertical, 5)
-            }.readerButtonStyle(.borderedProminent).tint(.red)
-                .accessibilityIdentifier("voice-start")
-                .disabled(transcription.activity == .installing)
-            Divider()
-            VoiceModelSetup(controller: transcription)
+            if let error = recording.errorMessage {
+                Text(error).font(.caption).foregroundStyle(Palette.task).textSelection(.enabled)
+                    .accessibilityIdentifier("voice-recording-error")
+                if let issue = recording.accessIssue {
+                    HStack {
+                        Button("Open Settings") {
+                            let pane = issue == .microphone ? "Privacy_Microphone" : "Privacy_ScreenCapture"
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }.accessibilityIdentifier("voice-open-permissions")
+                        Button(issue == .microphone ? "Use Mac audio only" : "Use microphone only") {
+                            recording.selectSources(system: issue == .microphone, microphone: issue == .system)
+                        }.accessibilityIdentifier("voice-choose-other-source")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                } else if (recording.recorder.result != nil || recording.recorder.recoverableDirectoryURL != nil)
+                    && recording.savedCaptureID == nil {
+                    Button("Retry saving") { Task { await recording.retrySaving() } }
+                        .buttonStyle(DaBinActionButtonStyle(compact: true))
+                        .accessibilityIdentifier("voice-retry-saving")
+                }
+            }
+        }
+        .padding(12).frame(width: 320)
+        .foregroundStyle(Palette.foreground)
+        .tint(accent)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdrop : Palette.background)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.25))
+                }
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("voice-recording-panel")
+        .task {
+            if transcription.availability == nil { await transcription.refreshAvailability() }
+        }
+        .onChange(of: recording.savedCaptureID) { _, id in
+            optionsOpen = false
+            guard openAfterSaving, recording.commentDraft.seconds == nil, let id, state.showingVoiceRecording else { return }
+            openAfterSaving = false
+            openSavedCaption(id)
+        }
+        .onDisappear {
+            optionsOpen = false
+            if recording.checkingAudio { Task { await recording.cancelAudioCheck() } }
+        }
+        .onChange(of: recording.hasActiveSession) { _, active in if active { optionsOpen = false } }
+        .onExitCommand {
+            if optionsOpen { toggleOptions() }
+            else { state.showingVoiceRecording = false }
         }
     }
 
-    private var active: some View {
-        VStack(spacing: 16) {
-            VoiceRecordingClock(recorder: recording.recorder, paused: recording.isPaused)
-            Text(recording.statusText).font(.system(size: 13)).multilineTextAlignment(.center)
-            if !recording.title.isEmpty {
-                Text(recording.title).font(.system(size: 14, weight: .medium)).lineLimit(3)
+    private var header: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(recording.makeMeeting ? "Meeting assistant" : "Voice memo")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                Label(recording.projectName ?? "Unfiled", systemImage: "folder")
+                    .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(Palette.muted).lineLimit(1)
             }
-            if recording.phase == .recording || recording.phase == .paused {
-                HStack(spacing: 10) {
-                    Button(recording.isPaused ? "Resume" : "Pause", systemImage: recording.isPaused ? "play.fill" : "pause.fill") {
-                        Task { await recording.pauseOrResume() }
-                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-pause-resume")
-                    Button("Stop & save", systemImage: "stop.fill") {
-                        Task { await recording.stopAndSave() }
-                    }.readerButtonStyle(.borderedProminent).tint(.red).accessibilityIdentifier("voice-stop-save")
+            Spacer(minLength: 4)
+            if showsSetup || recording.showsRecorder {
+                Button(action: toggleOptions) {
+                    Image(systemName: "gearshape")
+                }.buttonStyle(DaBinActionButtonStyle(selected: optionsOpen, iconOnly: true, compact: true))
+                    .accessibilityLabel("Recording options")
+                    .accessibilityValue(optionsOpen ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("voice-recording-options").help(optionsOpen ? "Done" : "Recording options")
+                    .daBinPopover(isPresented: $optionsOpen, arrowEdge: .bottom) { hiddenOptions }
+            }
+            if recording.showsRecorder {
+                Button(action: minimize) { Image(systemName: "minus") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                    .keyboardShortcut("m", modifiers: .command)
+                    .accessibilityLabel("Minimize DaBin and keep recording")
+                    .accessibilityIdentifier("voice-minimize")
+                    .help("Minimize DaBin to the floating recorder (⌘M)")
+            }
+            Button { state.showingVoiceRecording = false } label: { Image(systemName: "xmark") }
+                .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                .accessibilityLabel("Hide recording controls").accessibilityIdentifier("voice-panel-close")
+                .help(recording.showsRecorder ? "Hide controls and keep recording" : "Close")
+        }
+    }
+
+    private var ready: some View {
+        VStack(spacing: 0) {
+            Button {
+                optionsOpen = false
+                openAfterSaving = false
+                Task { await recording.start() }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(red: 0.95, green: 0.27, blue: 0.35))
+                        .frame(width: 11, height: 11)
+                        .overlay { Circle().strokeBorder(.white.opacity(0.65)) }
+                    Text("Start recording")
+                }.frame(maxWidth: .infinity, minHeight: 32)
+            }.buttonStyle(StartRecordingStyle())
+                .accessibilityIdentifier("voice-start")
+                .help("Let everyone know before recording")
+                .disabled(transcription.activity == .installing)
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var inputSummary: String {
+        let sources = recording.inputSummary
+        return recording.makeMeeting ? sources + " · " + recording.meetingLanguage.title : sources
+    }
+
+    @ViewBuilder private var active: some View {
+        if recording.showsRecorder {
+            MeetingRecorderStage(recording: recording, summary: inputSummary)
+            HStack(spacing: 8) {
+                Button {
+                    Task { await recording.pauseOrResume() }
+                } label: {
+                    Label(recording.isPaused ? "Resume" : "Pause", systemImage: recording.isPaused ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("voice-pause-resume")
+                Button {
+                    openAfterSaving = recording.makeMeeting
+                    Task { await recording.stopAndSave() }
+                } label: {
+                    Label("Stop & save", systemImage: "stop.fill")
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                    .environment(\.daBinAccent, Palette.task)
+                    .accessibilityIdentifier("voice-stop-save")
+            }
+            comments
+        } else {
+            ProgressView(recording.statusText).controlSize(.small)
+                .frame(maxWidth: .infinity, minHeight: 106)
+        }
+    }
+
+    private var comments: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: "text.bubble").foregroundStyle(accent)
+                Text("Comments")
+                if !recording.meetingNotes.isEmpty {
+                    Text(String(recording.meetingNotes.count)).foregroundStyle(Palette.muted).monospacedDigit()
                 }
-                Text("You can hide these controls and keep working. The red ear and the robot’s recorder show that audio is recording.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-            } else {
-                ProgressView().controlSize(.small)
+            }.font(.system(size: 11, weight: .medium, design: .rounded))
+            RecordingCommentComposer(recording: recording, focusOnOpen: false, compact: true)
+                .disabled(!recording.showsRecorder)
+                .accessibilityElement(children: .contain)
+                .accessibilityHint(recording.showsRecorder ? "Comments are saved with their recording time" : "Start recording to add a comment")
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("voice-comment-section")
+    }
+
+    private var hiddenOptions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(recording.showsRecorder ? "Project context" : "Recording options")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                Spacer(minLength: 8)
+                Button { optionsOpen = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                    .accessibilityLabel("Close recording options").accessibilityIdentifier("voice-options-close")
             }
-        }.frame(maxWidth: .infinity).padding(.vertical, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if recording.showsRecorder {
+                        MeetingRecordingContext(store: state.store, recording: recording, draft: recording.commentDraft)
+                    } else {
+                        VoiceRecordingOptions(recording: recording, transcription: transcription, store: state.store)
+                        if !recording.recoverableSessions.isEmpty { recovery }
+                    }
+                }.padding(.horizontal, 2).padding(.vertical, 2)
+            }.frame(height: recording.showsRecorder ? 230 : 350).scrollBounceBehavior(.basedOnSize)
+        }.padding(12).frame(width: 312)
+            .foregroundStyle(Palette.foreground)
+            .background(Palette.surface)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("voice-options-content")
     }
 
     private func saved(_ capture: Capture) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Saved to DaBin", systemImage: "checkmark.circle.fill").foregroundStyle(accent)
-            Text(capture.title).font(.system(size: 16, weight: .semibold))
-            VoiceCaptionPlaybackView(store: state.store, capture: capture)
-            if transcription.isTranscribing(capture) {
-                VoiceModelProgress(controller: transcription)
+        VStack(alignment: .leading, spacing: 10) {
+            Label(capture.title, systemImage: "checkmark.circle.fill")
+                .font(.headline).foregroundStyle(accent)
+            if recording.commentDraft.seconds != nil {
+                let note = recording.commentDraft.text
+                Text("This note wasn’t saved. Copy it before closing.").font(.caption).foregroundStyle(Palette.muted)
+                Text(note).font(.caption).lineLimit(3).textSelection(.enabled)
+                Button("Copy note") { _ = AppClipboard.writeString(note) }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
             }
-            HStack {
-                Button("Open caption") {
-                    state.showingVoiceRecording = false
-                    state.openCapture(capture.id)
-                }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-open-caption")
-                if !capture.isTask && capture.parentTaskID == nil {
+            if capture.voiceMetadata?.meeting == nil { VoiceCaptionPlaybackView(store: state.store, capture: capture) }
+            if transcription.isTranscribing(capture) { VoiceModelProgress(controller: transcription) }
+            BuddyActionFlow(spacing: 7) {
+                Button(capture.voiceMetadata?.meeting == nil ? "Open caption" : "Open meeting") { openSavedCaption(capture.id) }
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                    .accessibilityIdentifier("voice-open-caption")
+                if capture.voiceMetadata?.meeting == nil && !capture.isTask && capture.parentTaskID == nil {
                     Button("Make a task", systemImage: "checklist") {
                         state.showingVoiceRecording = false
                         state.convertToTask(capture, openDetails: true)
-                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-make-task")
+                    }.accessibilityIdentifier("voice-make-task")
                 }
-            }
-            Button("New recording", systemImage: "plus") {
-                recording.prepare(project: state.libraryProject)
-            }.buttonStyle(.plain).foregroundStyle(accent)
+                Button("New recording", systemImage: "plus") {
+                    recording.prepare(project: state.usesSearchProjectContext ? state.searchProject : state.libraryProject)
+                }.accessibilityIdentifier("voice-new-recording")
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
         }
+    }
+
+    private func openSavedCaption(_ id: UUID) {
+        state.showingVoiceRecording = false
+        state.openCapture(id)
+    }
+
+    private func toggleOptions() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { optionsOpen.toggle() }
     }
 
     private var recovery: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            Text("Recover a recording").font(.system(size: 13, weight: .semibold))
-            Text("Audio kept after an interruption. Recovery does not turn on recording.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
-            ForEach(recording.recoverableSessions) { item in
-                Button {
-                    Task { await recording.recover(item) }
-                } label: {
-                    Label(item.title.isEmpty ? item.createdAt.formatted(date: .abbreviated, time: .shortened) : item.title,
-                          systemImage: "arrow.counterclockwise")
-                }.accessibilityIdentifier("voice-recover-" + item.id.uuidString)
-            }
-        }
+        DisclosureGroup("Recover a recording") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(recording.recoverableSessions) { item in
+                        Button {
+                            openAfterSaving = false
+                            Task { await recording.recover(item) }
+                        } label: {
+                            Label(item.title.isEmpty ? item.createdAt.formatted(date: .abbreviated, time: .shortened) : item.title,
+                                  systemImage: "arrow.counterclockwise")
+                        }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                            .accessibilityIdentifier("voice-recover-" + item.id.uuidString)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(height: 100)
+        }.font(.caption)
     }
 }
 
-/// Only this small readout observes the one-second elapsed clock.
-@MainActor
-private struct VoiceRecordingClock: View {
-    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
-    @ObservedObject var recorder: VoiceAudioRecorder
-    let paused: Bool
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: paused ? "pause.circle" : "ear.fill")
-                .font(.system(size: 30)).foregroundStyle(paused ? Color.orange : .red)
-            Text(VoiceCaptionMetadata.clock(recorder.elapsedTime))
-                .font(.system(size: 32, weight: .medium, design: .monospaced)).monospacedDigit()
-                .accessibilityLabel("Recording time").accessibilityIdentifier("voice-recording-duration")
-        }
-        .padding(workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
-        .background {
-            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: paused ? .orange : .red, role: .card) }
-        }
+private struct StartRecordingStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold, design: .rounded))
+            .foregroundStyle(Palette.bubbleTabLabel)
+            .background(Palette.bubbleTab, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.78 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
@@ -212,11 +330,13 @@ struct VoiceModelSetup: View {
                 if controller.availability?.supportsSpeakers == true && controller.availability?.speakerModelsReady == false {
                     downloadDisclosure("Optional download: about 22 MB for speaker labels. Your English model is kept.")
                     Button("Download speaker models", systemImage: "arrow.down.circle") { controller.installModels() }
+                        .buttonStyle(DaBinActionButtonStyle(compact: true))
                         .accessibilityIdentifier("voice-download-speaker-models")
                 }
             } else {
                 downloadDisclosure(initialDownloadSummary)
                 Button("Download English speech models", systemImage: "arrow.down.circle") { controller.installModels() }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .disabled(controller.availability?.helperAvailable != true)
                     .accessibilityIdentifier("voice-download-models")
                 if controller.availability?.helperAvailable == false {
@@ -230,7 +350,7 @@ struct VoiceModelSetup: View {
             Button("Speech models & licenses") {
                 let notices = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/VoiceLicenses/THIRD_PARTY_NOTICES.md")
                 NSWorkspace.shared.activateFileViewerSelecting([notices])
-            }.buttonStyle(.plain).font(.system(size: 11))
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 .accessibilityIdentifier("voice-model-licenses")
         }.fixedSize(horizontal: false, vertical: true)
     }
@@ -259,7 +379,7 @@ struct VoiceModelProgress: View {
             HStack(alignment: .top) {
                 Text(controller.progress?.message ?? "Working locally…").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 Spacer(minLength: 6)
-                Button("Cancel") { controller.cancel() }.buttonStyle(.plain).font(.system(size: 12))
+                Button("Cancel") { controller.cancel() }.buttonStyle(DaBinActionButtonStyle(compact: true))
                     .accessibilityIdentifier("voice-cancel-transcription")
             }
         }

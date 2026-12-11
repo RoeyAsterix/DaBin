@@ -606,6 +606,10 @@ private enum SearchWindowTests {
                              robotPlacement: RobotPlacementSettings(defaults: defaults),
                              autoCapture: autoCapture,
                              quickAccessSettings: QuickAccessSettings(defaults: defaults))
+        // This suite exercises chronological columns, paging and keyboard
+        // restoration. SmartSearchUITests separately exercises the default
+        // ranked mode and the actual controls for switching between them.
+        state.searchBestMatches = false
         state.libraryProject = "Alpha Project"
         state.openLibrary()
         state.openNewNote()
@@ -670,7 +674,7 @@ private enum SearchWindowTests {
         resize(window, hosting: hosting, width: 736)
         phase("entry.step await Project workspace mount")
         try await waitForNativeUI(100)
-        let workspaceID = fixture.theme.workspaceStyle == .orbit ? "orbit-project-board" : "project-workspace"
+        let workspaceID = fixture.theme.workspaceStyle.usesOrbitBehavior ? "orbit-project-board" : "project-workspace"
         phase("entry.step lookup \(workspaceID)")
         try expect((try node(in: hosting, id: workspaceID)).frame.width > 0,
                    "The Alpha project workspace is mounted for its native Search entry")
@@ -1288,13 +1292,13 @@ private enum SearchWindowTests {
                        "Project menu fixtures restore the unfiltered Search context for the original acceptance checks")
         }
         let presented = try await openFilters()
-        if fixture.theme.workspaceStyle == .bubble {
+        if fixture.theme.workspaceStyle.usesRoundedSurfaces {
             func optionID(_ value: String) -> String { "Choose a project-choice-" + value }
-            func assertOptions(in view: NSView) throws {
+            func assertOptions(in view: NSView, stage: String) throws {
                 let items = nodes(in: view).filter { $0.role == "AXButton" && $0.identifier?.hasPrefix(optionID("")) == true }
                 let values = ["all", "unfiled"] + state.allProjectNames.map { "project:" + $0 }
                 try expect(items.map(\.identifier) == values.map(optionID),
-                           "Bubble Project choices retain their sort order and unique identifiers for colliding titles")
+                           "Bubble Project choices retain their sort order and unique identifiers for colliding titles (\(stage)); expected \(values.map(optionID)), actual \(items.compactMap(\.identifier))")
             }
             func select(_ value: String, project: String?, unfiled: Bool, in view: NSView) async throws {
                 try await openBubbleProjectMenu(in: view)
@@ -1307,7 +1311,7 @@ private enum SearchWindowTests {
                            "An accessible Bubble Project action closes once and applies the exact scope " + value)
             }
             try await openBubbleProjectMenu(in: presented.1)
-            try assertOptions(in: presented.1)
+            try assertOptions(in: presented.1, stage: "initial choices")
             try expect(try node(in: presented.1, id: optionID("all")).label == node(in: presented.1, id: optionID("project:All projects")).label,
                        "The built-in All projects and same-named saved project have separate controls")
             try press(presented.1, id: optionID("all"))
@@ -1326,7 +1330,7 @@ private enum SearchWindowTests {
             let externalRevision = state.searchPositionRevision
             try state.workspace.createProject(name: insertedName, colorHex: "7568D8")
             try await openBubbleProjectMenu(in: presented.1)
-            try assertOptions(in: presented.1)
+            try assertOptions(in: presented.1, stage: "after project insertion")
             var removed = state.workspace.snapshot
             for name in [insertedName, "All projects", "Beta Studio"] {
                 removed.scratchpads.removeValue(forKey: WorkspaceSnapshot.projectKey(name))
@@ -1334,7 +1338,7 @@ private enum SearchWindowTests {
             }
             try state.workspace.save(removed)
             try await waitForNativeUI(170)
-            try assertOptions(in: presented.1)
+            try assertOptions(in: presented.1, stage: "after mounted project removal")
             try expect(state.searchPositionRevision == externalRevision && state.searchProject == "Beta Studio",
                        "Live insertion and removal preserve the selection without sending a filtering action")
             try press(presented.1, id: optionID("all"))
@@ -1469,6 +1473,55 @@ private enum SearchWindowTests {
         try await restore()
     }
 
+    @MainActor private static func checkFilterReadability(_ fixture: SearchWindowFixture, hosting: NSView,
+                                                         window: NSWindow) async throws {
+        let state = fixture.state
+        let originalTextSize = fixture.theme.textSize
+        let originalWidth = hosting.bounds.width
+        let query = state.query
+        let project = state.searchProject
+        let source = state.searchSource
+        let scope = state.searchScope
+        let filter = state.filter
+        let aiFilter = state.searchAIWorkFilter
+        defer {
+            fixture.theme.setTextSize(originalTextSize)
+            resize(window, hosting: hosting, width: originalWidth)
+        }
+        var summaryHeights: [CGFloat] = []
+        for textSize in [DaBinTextSize.standard, .extraLarge] {
+            fixture.theme.setTextSize(textSize)
+            resize(window, hosting: hosting, width: 400)
+            try await waitForNativeUI(100)
+            try expectNativeHostingWidth(400, window: window, hosting: hosting,
+                                         context: "Search filters at \(textSize.rawValue)% text")
+            let row = try node(in: hosting, id: "search-active-filters").frame
+            try expect(row.width > 0 && row.height >= 28
+                       && window.frame.insetBy(dx: -1, dy: -1).contains(row),
+                       "The active-filter viewport stays inside the real 400-point window at \(textSize.rawValue)% text")
+            for id in ["search-chip-project", "search-chip-type", "search-chip-source", "search-chip-date",
+                       "search-chip-ai-tool", "search-chip-mcp-server"] {
+                let chip = try node(in: hosting, id: id).frame
+                try expect(chip.width >= 28 && chip.height >= 28
+                           && chip.minY >= row.minY - 1 && chip.maxY <= row.maxY + 1,
+                           "\(id) retains its complete native hit target within the filter row at \(textSize.rawValue)% text")
+            }
+            summaryHeights.append(try node(in: hosting, id: "search-scope-summary").frame.height)
+            try expect(state.query == query && state.searchProject == project && state.searchSource == source
+                       && state.searchScope == scope && state.filter == filter && state.searchAIWorkFilter == aiFilter,
+                       "Changing Search readability preserves every selected refinement and the query")
+        }
+        try expect(summaryHeights.count == 2 && summaryHeights[1] > summaryHeights[0],
+                   "The actual Search summary text grows when the reader selects 140% text")
+        try press(hosting, id: "search-chip-project")
+        try await waitForNativeUI()
+        try expect(state.searchProject == nil && state.query == query && state.searchSource == source
+                   && state.searchScope == scope && state.filter == filter && state.searchAIWorkFilter == aiFilter,
+                   "A native chip press at 400 points and 140% text removes only its project refinement")
+        state.selectSearchProject(project)
+        try await waitForNativeUI()
+    }
+
     @MainActor private static func checkFilters(_ fixture: SearchWindowFixture, hosting: NSView,
                                                  window: NSWindow, application: NSApplication) async throws {
         let state = fixture.state
@@ -1506,6 +1559,7 @@ private enum SearchWindowTests {
                    "search-chip-ai-tool", "search-chip-mcp-server"] {
             try expect((try node(in: hosting, id: id)).frame.width > 0, "\(id) is a visible removable refinement chip")
         }
+        try await checkFilterReadability(fixture, hosting: hosting, window: window)
         let query = state.query
         try press(hosting, id: "search-clear-filters")
         try await waitForNativeUI()

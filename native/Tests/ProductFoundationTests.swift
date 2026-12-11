@@ -30,7 +30,17 @@ import Foundation
         let feedback = try store.capture(text: "Please deliver the revised client brief")[0]
         state.assignProject(feedback, name: "Client Amber")
         state.libraryProject = "Client Amber"; state.filter = .text; state.openLibrary()
-        state.showSettings(); state.back()
+        state.showSettings()
+        try expect(state.route == .settings && state.settingsCategory == .aiTools, "Settings opens AI Tools")
+        state.showSettings(.access)
+        try expect(state.settingsCategory == .access, "A targeted Settings command opens its own section")
+        state.settingsCategory = .storage
+        state.showTrash(); state.back()
+        try expect(state.route == .settings && state.settingsCategory == .storage,
+                   "Back from Recently Deleted restores the Storage section that opened it")
+        state.showSettings()
+        try expect(state.settingsCategory == .aiTools, "Invoking Settings again returns to AI Tools")
+        state.back()
         try expect(state.route == .library && state.libraryProject == "Client Amber" && state.filter == .text,
                    "Settings returns to the current workspace context")
         state.openCapture(feedback.id)
@@ -304,6 +314,118 @@ import Foundation
         try expect(migratedComposer.quickCaptureProject == "Client Green"
             && migratedComposer.quickCapturePlaceholder == "An Idea/Task for Client Green",
             "The Captions composer discloses a recovered legacy draft's frozen project instead of the newly selected project")
+
+        // Exercise the task project's explicit override independently of the
+        // shared browsing scope, including a choice made before typing.
+        let choiceStore = try CaptureStore(root: root.appendingPathComponent("ExplicitTaskDestinations"))
+        let choicePreviews = PreviewService(store: choiceStore, defaults: preferences)
+        defer { choicePreviews.shutdown() }
+        let choiceReminders = ReminderService(store: choiceStore, client: FoundationNotifications())
+        var chooser = AppState(store: choiceStore, previews: choicePreviews, reminders: choiceReminders)
+        let choiceA = "Fictional task default", choiceB = "Fictional chosen destination", choiceC = "Fictional later scope"
+        for project in [choiceA, choiceB, choiceC] {
+            try chooser.workspace.createProject(name: project, colorHex: WorkspaceStore.defaultProjectColorHex)
+        }
+        for origin in [BoardRoute.library, .reminders, .inbox, .daily, .weekly] {
+            chooser.libraryProject = choiceA; chooser.route = origin
+            chooser.openNewTask()
+            try expect(chooser.newTaskProject == choiceA,
+                "A fresh task from \(origin) starts in the current project")
+            try chooser.chooseNewTaskProject(choiceB)
+            try expect(chooser.newTaskProject == choiceB && chooser.libraryProject == choiceA
+                && chooser.workspace.selectedProject == choiceA && chooser.route == .newTask,
+                "Choosing the task destination overrides its default without changing \(origin)'s browsing scope")
+            let text = "Explicit destination from \(origin)"
+            chooser.newTaskDraft.text = text; chooser.saveNewTask()
+            try expect(choiceStore.captures.contains { $0.isTask && $0.originalText == text && $0.projectName == choiceB }
+                && chooser.route == origin && !chooser.newTaskDraft.hasChanges,
+                "The task commits to its explicit project and returns to \(origin)")
+        }
+        chooser.route = .library; chooser.performSearchCommand(); chooser.query = "fictional scope query"
+        chooser.selectSearchProject(choiceB); chooser.openNewTask()
+        try expect(chooser.newTaskProject == choiceB && chooser.libraryProject == choiceA,
+            "A fresh task defaults to the visible Search project without borrowing the hidden library project")
+        try chooser.chooseNewTaskProject(choiceC)
+        try expect(chooser.newTaskProject == choiceC && chooser.searchProject == choiceB
+            && chooser.libraryProject == choiceA && chooser.query == "fictional scope query",
+            "The task's explicit project overrides Search while preserving the query and both browsing scopes")
+        chooser.newTaskDraft.text = "Follow up from scoped search"; chooser.saveNewTask()
+        try expect(choiceStore.captures.contains { $0.originalText == "Follow up from scoped search" && $0.projectName == choiceC }
+            && chooser.route == .search && chooser.searchProject == choiceB,
+            "Saving a project-overridden Search task preserves the chosen project and returns to Search")
+
+        chooser.route = .library; chooser.libraryProject = choiceA; chooser.openNewTask()
+        try chooser.chooseNewTaskProject(choiceB)
+        chooser.showSettings(); chooser.libraryProject = choiceC; chooser.back(); chooser.openNewTask()
+        try expect(chooser.newTaskDraft.text.isEmpty && chooser.newTaskProject == choiceB
+            && chooser.newTaskDraft.hasChanges,
+            "A project choice made before typing survives Settings, shared project changes and repeated Plus")
+        // Back restores its saved browsing scope. Deliberately choose a new
+        // scope through navigation before testing independent draft recovery.
+        try expect(chooser.navigateProject(choiceC) && chooser.libraryProject == choiceC
+            && chooser.newTaskProject == choiceB,
+            "A separate browsing-project change leaves the explicit task destination intact")
+        chooser.persistDrafts()
+        chooser = AppState(store: choiceStore, previews: choicePreviews, reminders: choiceReminders)
+        chooser.openNewTask()
+        try expect(chooser.newTaskDraft.text.isEmpty && chooser.newTaskProject == choiceB
+            && chooser.libraryProject == choiceC && chooser.newTaskDraft.hasChanges,
+            "Restart retains a destination-only task draft independently of the current project")
+        chooser.newTaskDraft.text = "Destination chosen before typing"; chooser.saveNewTask()
+        try expect(choiceStore.captures.contains { $0.originalText == "Destination chosen before typing" && $0.projectName == choiceB },
+            "The recovered destination-only choice remains authoritative when the task is finally written")
+
+        chooser.route = .library; chooser.libraryProject = choiceC; chooser.openNewTask()
+        try chooser.chooseNewTaskProject(nil)
+        chooser.openInbox(); chooser.openNewTask(); chooser.persistDrafts()
+        chooser = AppState(store: choiceStore, previews: choicePreviews, reminders: choiceReminders)
+        chooser.openNewTask()
+        try expect(chooser.newTaskDraft.destination != nil && chooser.newTaskProject == nil
+            && chooser.libraryProject == choiceC && chooser.newTaskDraft.hasChanges,
+            "An explicit Unfiled choice survives reopen and restart without falling back to the named shared project")
+        chooser.newTaskDraft.text = "Explicitly unfiled follow-up"; chooser.saveNewTask()
+        let unfiledTask = choiceStore.captures.first { $0.originalText == "Explicitly unfiled follow-up" }
+        try expect(unfiledTask != nil && unfiledTask?.projectName == nil,
+            "The explicit Unfiled override commits without an invisible project assignment")
+
+        chooser.route = .library; chooser.openNewTask(); try chooser.chooseNewTaskProject(choiceB)
+        chooser.cancelNewTask(); chooser.persistDrafts()
+        chooser = AppState(store: choiceStore, previews: choicePreviews, reminders: choiceReminders)
+        try expect(!chooser.newTaskDraft.hasChanges && chooser.newTaskDraft.destination == nil,
+            "Cancel clears a destination-only choice durably")
+        chooser.route = .library; chooser.openNewTask()
+        try expect(chooser.newTaskProject == choiceC,
+            "A fresh task after cancellation follows the current project again")
+        chooser.saveNewTask()
+        try expect(chooser.newTaskDraft.validationFailed, "An empty task remains a visible validation error")
+        try chooser.chooseNewTaskProject(choiceA)
+        try expect(chooser.newTaskProject == choiceA && chooser.newTaskDraft.text.isEmpty,
+            "The project dropdown remains usable while task text still needs correction")
+        chooser.cancelNewTask()
+
+        chooser.route = .library; chooser.openNewTask(); try chooser.chooseNewTaskProject(choiceB)
+        _ = try await chooser.manageProject(name: choiceB, action: .archive)
+        try expect(chooser.newTaskProject == choiceB && chooser.newTaskDraft.hasChanges
+            && chooser.newTaskDraft.text.isEmpty,
+            "Archiving preserves the explicit project choice of a destination-only task draft")
+        var rejectedArchivedChoice = false
+        do { try chooser.chooseNewTaskProject(choiceB) } catch { rejectedArchivedChoice = true }
+        try expect(rejectedArchivedChoice && chooser.newTaskProject == choiceB,
+            "Choosing an archived project is rejected without replacing the retained draft destination")
+        _ = try await chooser.manageProject(name: choiceB, action: .restore)
+        try expect(chooser.newTaskProject == choiceB && chooser.newTaskDraft.hasChanges,
+            "Restoring the project preserves the destination-only draft")
+        _ = try await chooser.manageProject(name: choiceB, action: .delete)
+        try expect(chooser.newTaskDraft.destination != nil && chooser.newTaskProject == nil
+            && chooser.newTaskDraft.hasChanges,
+            "Deleting the chosen project remaps its retained task draft explicitly to Unfiled")
+        chooser.persistDrafts()
+        chooser = AppState(store: choiceStore, previews: choicePreviews, reminders: choiceReminders)
+        chooser.openNewTask()
+        try expect(chooser.newTaskDraft.destination != nil && chooser.newTaskProject == nil
+            && chooser.newTaskDraft.hasChanges,
+            "The deletion-remapped destination survives restart without adopting an unrelated project")
+        chooser.cancelNewTask()
 
         // Inline and standalone Captions composers follow the shared project
         // for fresh drafts while preserving an authored draft's destination.

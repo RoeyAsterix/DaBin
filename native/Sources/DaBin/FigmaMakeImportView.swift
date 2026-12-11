@@ -28,13 +28,22 @@ struct FigmaMakeImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Save Figma Make work").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("Save an exchange from a Make file. Add its exported ZIP or asset to keep that version.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                AIWorkSourceIcon(source: "Figma Make", size: 30).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Save Figma Make work").daBinFont(21, weight: .semibold, design: .rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Save one exchange · No automatic sync").daBinFont(12).foregroundStyle(Palette.muted)
+                }
+            }
+            Label("DaBin project: " + (project ?? "Unfiled"), systemImage: "folder")
+                .daBinFont(13, weight: .medium).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("figma-make-destination")
+            Text("Save the link and messages you choose. Attach the exported ZIP or asset to keep that exact file version.")
+                .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    LabeledContent("Project", value: project ?? "Unfiled")
                     field("Figma Make link") {
                         TextField("https://www.figma.com/make/…", text: $link)
                             .accessibilityIdentifier("figma-make-link")
@@ -55,10 +64,10 @@ struct FigmaMakeImportView: View {
                         TextField("Server names, separated by commas", text: $mcpServerNames)
                             .accessibilityIdentifier("figma-make-mcp-servers")
                     }
-                    DatePicker("Date and time", selection: Binding(get: { date }, set: {
+                    DaBinDateField(title: "Date", selection: Binding(get: { date }, set: {
                         date = $0
                         usesExplicitTime = true
-                    }), displayedComponents: [.date, .hourAndMinute])
+                    }), id: "figma-make-date", includesTime: true, floatsInBoard: false)
                     if let file {
                         HStack {
                             Image(systemName: "paperclip")
@@ -72,6 +81,9 @@ struct FigmaMakeImportView: View {
                     }
                     Text("Optional · One export up to 10 MiB. In Figma Make, choose Download code from File actions to get a ZIP.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("DaBin won’t read later edits automatically. Existing saved exchanges keep their projects.")
+                        .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("figma-make-import-policy")
                 }.padding(2)
             }
             if let message {
@@ -84,12 +96,14 @@ struct FigmaMakeImportView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save to DaBin", action: submit)
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("figma-make-save")
             }
         }
         .disabled(saving)
+        .buttonStyle(DaBinActionButtonStyle(compact: true))
         .interactiveDismissDisabled(saving)
         .padding(18)
         .frame(minWidth: 330, idealWidth: 420, maxWidth: 480, minHeight: 365, idealHeight: 575, maxHeight: 660)

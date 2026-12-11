@@ -89,6 +89,7 @@ final class AppState: ObservableObject {
     let aiWorkSync: AIWorkSyncController
     let reMarkableSync: ReMarkableSyncController
     @Published var showingVoiceRecording = false
+    var onMinimizeRecording: (() -> Void)?
     @Published private(set) var lastConvertedCaptureID: UUID?
     private var lastConversionParentID: UUID?
     private let draftArchive: DraftArchive
@@ -157,7 +158,7 @@ final class AppState: ObservableObject {
     @Published var globalSearchFocusRequest = 0
     @Published private(set) var isArchiveOperationRunning = false
     @Published private var isFileImporting = false
-    var isImporting: Bool { isFileImporting || manualInput.isBusy || robotInput?.isBusy == true || explorerInput.isBusy || shelfInput.isBusy || isShelfFileImporting || aiWorkSync.isImportingSelectedWork }
+    var isImporting: Bool { isFileImporting || manualInput.isBusy || robotInput?.isBusy == true || explorerInput.isBusy || shelfInput.isBusy || isShelfFileImporting || aiWorkSync.isImportingSelectedWork || aiWorkSync.exportWatch.activeImports > 0 }
     @Published private var undoRemovalIDs: [UUID] = []
     @Published private var undoScratchpadRemovalID: UUID?
     private var removalReturnWarning: (revision: UInt, message: AppStatusMessage)?
@@ -185,6 +186,12 @@ final class AppState: ObservableObject {
             }
         }
     }
+    @Published var searchBestMatches = true {
+        didSet {
+            guard searchBestMatches != oldValue, !searchBestMatches, let selected = searchSelectedResultID else { return }
+            searchDateAnchor = searchDateGroups.first { $0.items.contains { $0.id == selected } }?.day ?? searchDateAnchor
+        }
+    }
     @Published var query = "" {
         didSet { if query != oldValue { resetSearchPosition() } }
     }
@@ -210,7 +217,7 @@ final class AppState: ObservableObject {
     @Published private(set) var searchRangeStartDay = Date()
     @Published private(set) var searchRangeEndDay = Date()
     @Published var weeklySearchActionsPresented = false
-    @Published private(set) var autoCaptureSetupRequested = false
+    @Published var settingsCategory: SettingsCategory = .aiTools
     @Published var selectedCapture: Capture?
     @Published private(set) var aiWorkThreadCaptureID: UUID?
     @Published private(set) var aiWorkThreadBackRequest: UInt = 0
@@ -284,6 +291,8 @@ final class AppState: ObservableObject {
     var consumeFirstJobIntro: (() -> Bool)?
     private var origin: BoardRoute = .daily
     @Published private(set) var orbitSearchDestination: BoardRoute?
+    private(set) var searchSessionRevision: UInt = 0
+    private var nextSearchSessionRevision: UInt = 0
     private var searchReturnRoute: BoardRoute = .daily
     private var searchSessionEnded = false
     private var searchReturnFilter: CaptureFilter = .all
@@ -354,12 +363,14 @@ final class AppState: ObservableObject {
     let captureTimelineCache = CaptureTimelineCache()
     @Published var timelineAIWorkFilter = AIWorkFilter()
     private var captureStoreRevision: UInt = 0
+    let imageSearch: LocalImageSearchController?
     private var searchCacheKey: SearchCacheKey?
     private var searchCache: [SearchGroup] = []
     private var searchDateCacheKey: SearchDateCacheKey?
     private var searchDateCache: [SearchDateGroup] = []
 
     init(store: CaptureStore, previews: PreviewService, contentIndex: ContentIndexService? = nil,
+         imageSearch: LocalImageSearchController? = nil,
          reminders: ReminderService,
          updates: SoftwareUpdateService? = nil, robotPlacement: RobotPlacementSettings? = nil,
          autoCapture: AutoCaptureService? = nil,
@@ -370,7 +381,10 @@ final class AppState: ObservableObject {
          aiWorkSync: AIWorkSyncController? = nil,
          manualInput: InputService? = nil,
          focusSessions: TaskFocusCoordinator? = nil,
+         voiceRecordingDefaults: UserDefaults? = nil,
+         voiceRecorder: VoiceAudioRecorder? = nil,
          folderOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        self.imageSearch = imageSearch
         self.store = store
         self.previews = previews
         self.contentIndex = contentIndex
@@ -386,7 +400,8 @@ final class AppState: ObservableObject {
         self.clipboardRetention = ClipboardRetentionService(store: store, workspace: self.workspace)
         self.focusSessions = focusSessions ?? TaskFocusCoordinator(store: store)
         self.voiceTranscription = VoiceTranscriptionController(store: store)
-        self.voiceRecording = VoiceRecordingCoordinator(store: store, transcription: voiceTranscription)
+        self.voiceRecording = VoiceRecordingCoordinator(store: store, transcription: voiceTranscription,
+                                                       recorder: voiceRecorder, defaults: voiceRecordingDefaults)
         self.aiWorkSync = aiWorkSync ?? AIWorkSyncController(store: store)
         self.reMarkableSync = reMarkableSync ?? ReMarkableSyncController(store: store)
         self.draftArchive = DraftArchive(root: store.root)
@@ -396,6 +411,12 @@ final class AppState: ObservableObject {
         self.aiWorkSync.$isImportingSelectedWork.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
+        self.aiWorkSync.exportWatch.isProjectAvailable = { [weak self] name in
+            guard let self, !workspace.isProjectArchived(name) else { return false }
+            return workspace.allProjectNames.contains(name) || store.captures.contains { $0.projectName == name }
+        }
+        self.aiWorkSync.exportWatch.$activeImports.map { $0 > 0 }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         // Elapsed time and model progress are observed only by their own views;
         // the workspace/robot need state transitions, not periodic redraws.
         voiceRecording.$phase.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
@@ -435,6 +456,13 @@ final class AppState: ObservableObject {
             .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
+        self.aiWorkSync.onSelectedActivity = { [weak self] captures, acceptedAt in
+            if let first = captures.first, first.aiWork != nil {
+                self?.recordAgentAction(first, kind: .imported, at: acceptedAt)
+            } else {
+                self?.recordManualFiles(captures, at: acceptedAt)
+            }
+        }
         self.manualInput.onBusy = { [weak self] _ in self?.objectWillChange.send() }
         notifications.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
@@ -448,9 +476,15 @@ final class AppState: ObservableObject {
                 self.notifications.dismiss()
             }
         }.store(in: &subscriptions)
+        if let imageSearch {
+            Publishers.CombineLatest3(imageSearch.$revision, imageSearch.$ready, imageSearch.$requestRevision).dropFirst().sink { [weak self] _ in
+                self?.searchCacheKey = nil; self?.searchDateCacheKey = nil; self?.objectWillChange.send()
+            }.store(in: &subscriptions)
+        }
         store.objectWillChange.sink { [weak self] _ in
             self?.captureTimelineCache.invalidate()
             self?.captureStoreRevision &+= 1
+            self?.imageSearch?.reconcile { [weak self] in Set(self?.store.captures.filter { $0.deletedAt == nil }.map(\.id) ?? []) }
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         workspace.objectWillChange.sink { [weak self] _ in
@@ -530,14 +564,16 @@ final class AppState: ObservableObject {
         var snapshot = DraftArchiveSnapshot()
         snapshot.note = newNoteText
         snapshot.noteDestination = newNoteDestination
-        snapshot.pendingScratchpads = workspace.pendingScratchpads.isEmpty ? nil : workspace.pendingScratchpads
-        snapshot.pendingScratchpadNotes = workspace.pendingScratchpadNotes.isEmpty ? nil : workspace.pendingScratchpadNotes
+        let pendingNotes = workspace.pendingScratchpadNotes
+        snapshot.pendingScratchpads = pendingNotes.isEmpty ? nil : workspace.pendingScratchpads
+        snapshot.pendingScratchpadNotes = pendingNotes.isEmpty ? nil : pendingNotes
         snapshot.task = ComposerSnapshot(text: newTaskDraft.text, planning: newTaskDraft.planning,
             reminderEnabled: newTaskDraft.reminderEnabled, reminderMode: newTaskDraft.reminderMode.rawValue,
             countdownHours: newTaskDraft.countdownHours, countdownMinutes: newTaskDraft.countdownMinutes,
             reminderDate: newTaskDraft.reminderDate,
             destination: newTaskDraft.destination ?? ComposerDestination(projectName: composerProjectContext),
-            pendingChecklistText: newTaskDraft.pendingChecklistText)
+            pendingChecklistText: newTaskDraft.pendingChecklistText,
+            projectWasChosen: newTaskDraft.projectWasChosen)
         snapshot.details = drafts.compactMap { id, draft in
             guard draft.hasRecoverableEdits else { return nil }
             return DetailDraftSnapshot(captureID: id, title: draft.hasTitleChanges ? draft.title : nil,
@@ -574,6 +610,7 @@ final class AppState: ObservableObject {
             recoveringComposerDestination(snapshot.noteDestination)
         newNoteText = snapshot.note
         newTaskDraft.destination = recoveringComposerDestination(snapshot.task.destination)
+        newTaskDraft.projectWasChosen = snapshot.task.projectWasChosen ?? false
         newTaskDraft.text = snapshot.task.text
         newTaskDraft.planning = snapshot.task.planning
         newTaskDraft.pendingChecklistText = snapshot.task.pendingChecklistText ?? ""
@@ -582,8 +619,8 @@ final class AppState: ObservableObject {
         newTaskDraft.countdownHours = snapshot.task.countdownHours
         newTaskDraft.countdownMinutes = snapshot.task.countdownMinutes
         newTaskDraft.reminderDate = snapshot.task.reminderDate
-        // A destination alone is not an authored draft. A stale empty composer
-        // must not revive a project that was renamed, removed or archived.
+        // An inherited destination alone is not an authored draft; an explicit
+        // choice is retained even when the user has not entered text yet.
         if !newTaskDraft.hasChanges { newTaskDraft.destination = nil }
         for saved in snapshot.details {
             guard let capture = store.captures.first(where: { $0.id == saved.captureID }) else { continue }
@@ -768,15 +805,59 @@ final class AppState: ObservableObject {
     }
 
     private var currentSearchCacheKey: SearchCacheKey {
-        SearchCacheKey(query: query, filter: filter, scope: searchScope, context: showSearchContext,
+        SearchCacheKey(query: query + "\u{0}" + CaptureCalendar.dayString(Date()), filter: filter, scope: searchScope, context: showSearchContext,
                        project: searchProject, unfiledOnly: searchUnfiledOnly,
                        source: searchSource, aiWork: searchAIWorkFilter, timeZoneIdentifier: TimeZone.current.identifier,
                        revision: captureStoreRevision, snippetRevision: workspace.snippetSearchRevision)
     }
 
+    private var parsedSearchKey = ""
+    private var parsedSearchValue: SmartSearchQuery?
+    var smartSearch: SmartSearchQuery {
+        let key = query + "-" + String(captureStoreRevision) + "-" + CaptureCalendar.dayString(Date()) + "-" + TimeZone.current.identifier
+        if key == parsedSearchKey, let value = parsedSearchValue { return value }
+        let value = SmartSearchQuery(query, projects: Array(Set(store.captures.compactMap(\.projectName))))
+        parsedSearchKey = key; parsedSearchValue = value
+        return value
+    }
+    var imageSearchRequestKey: String {
+        query + "-" + String(captureStoreRevision) + "-" + String(imageSearch?.enabled ?? false) + "-" + String(imageSearch?.ready ?? false) + "-" + String(imageSearch?.requestRevision ?? 0)
+    }
+    var imageSearchItems: [LocalImageSearchItem] {
+        guard imageSearch?.enabled == true else { return [] }
+        return store.captures.compactMap { capture in
+            guard capture.deletedAt == nil, CaptureFilter.images.includes(capture),
+                  let file = CapturePreviewFileReference.original(store: store, capture: capture) else { return nil }
+            return LocalImageSearchItem(id: capture.id, file: file)
+        }
+    }
+    var searchHighlightTerms: [String] { smartSearch.matchingTerms }
+    var rankedSearchItems: [SearchDateItem] {
+        let terms = searchHighlightTerms
+        func score(_ item: SearchDateItem) -> Double {
+            switch item {
+            case .capture(let entry): return SmartSearchRanking.relevanceScore(
+                metadataScore: SmartSearchRanking.score(title: entry.capture.title, filename: entry.capture.originalFilename ?? "", terms: terms),
+                visualSimilarity: entry.isVisualMatch ? (imageSearch?.hits[entry.id] ?? 0) : nil)
+            case .note(let note): return SmartSearchRanking.relevanceScore(metadataScore:
+                SmartSearchRanking.score(title: note.projectName ?? "Notes", filename: "", terms: terms))
+            }
+        }
+        return searchDateGroups.flatMap(\.items).filter(\.isMatch).map { ($0, score($0)) }.sorted { leftPair, rightPair in
+            let (left, a) = leftPair, (right, b) = rightPair
+            return a == b ? (left.timestamp == right.timestamp ? left.id < right.id : left.timestamp > right.timestamp) : a > b
+        }.map(\.0)
+    }
+    var searchSpellingSuggestion: String? {
+        guard !query.isEmpty, searchDateGroups.isEmpty, smartSearch.facets.isEmpty else { return nil }
+        return SmartSearchRanking.suggestion(terms: searchHighlightTerms,
+            vocabulary: store.captures.filter { $0.deletedAt == nil }.prefix(4_000).map { $0.title + " " + ($0.originalFilename ?? "") })
+    }
+
     var searchGroups: [SearchGroup] {
         let key = currentSearchCacheKey
         if searchCacheKey == key { return searchCache }
+        let parsed = smartSearch
         let capturesByID = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
         // A task owns its attachments' project. Resolve against the live parent
         // rather than trusting a child's organization snapshot after a move.
@@ -785,19 +866,37 @@ final class AppState: ObservableObject {
             let project = parent?.isTask == true ? parent?.projectName : capture.projectName
             return (capture.id, project ?? "")
         })
-        let groups = CaptureSearch.groups(captures: store.captures.filter { capture in
+        let eligible = store.captures.filter { capture in
             let project = effectiveProjects[capture.id] ?? ""
             return capture.showsWorkspaceCard && (searchProject == nil || project == searchProject)
+                && (parsed.project == nil || project == parsed.project)
+                && (parsed.type?.includes(capture) ?? true) && parsed.date.includes(captureDay: capture.captureDay)
                 && (!searchUnfiledOnly || project.isEmpty)
                 && (searchSource == nil || WorkspaceQuery.sourceName(capture) == searchSource)
                 && searchAIWorkFilter.matches(capture)
-        }, query: query, filter: filter,
+        }
+        var groups = CaptureSearch.groups(captures: eligible, query: query, filter: filter,
                              scope: searchScope, includeContext: showSearchContext,
                              includeEmptyQuery: true,
                              additionalText: Dictionary(workspace.snapshot.snippetNames.compactMap {
                                  guard let id = UUID(uuidString: $0.key) else { return nil }; return (id, $0.value)
                              }, uniquingKeysWith: { first, _ in first }),
-                             effectiveProjectNames: effectiveProjects)
+                             effectiveProjectNames: effectiveProjects, terms: parsed.matchingTerms)
+        if let imageSearch, imageSearch.enabled, imageSearch.matchedQuery == parsed.matchingTerms.joined(separator: " "), !parsed.matchingTerms.isEmpty {
+            let existing = Set(groups.flatMap(\.entries).filter(\.isMatch).map(\.id))
+            let visual = eligible.filter { $0.deletedAt == nil && !existing.contains($0.id) && imageSearch.hits[$0.id] != nil
+                && filter.includes($0) && searchScope.includes(captureDay: $0.captureDay) }
+            var entries = Dictionary(uniqueKeysWithValues: groups.map { ($0.day, $0.entries) })
+            for capture in visual {
+                // An adjacent context card can become a visual hit without duplicating its identity.
+                entries[capture.captureDay, default: []].removeAll { $0.id == capture.id }
+                entries[capture.captureDay, default: []].append(SearchEntry(capture: capture, isMatch: true,
+                    indexedTextMatch: nil, isVisualMatch: true))
+            }
+            groups = entries.keys.sorted(by: >).map { SearchGroup(day: $0, entries: entries[$0]!.sorted {
+                $0.capture.capturedAt == $1.capture.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capture.capturedAt < $1.capture.capturedAt
+            }) }
+        }
         searchCacheKey = key
         searchCache = groups
         return groups
@@ -818,10 +917,14 @@ final class AppState: ObservableObject {
     }
 
     var searchScratchpads: [WorkspaceScratchpad] {
-        let words = CaptureSearch.normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let parsed = smartSearch
+        let words = parsed.matchingTerms
+        guard parsed.type == nil || parsed.type == .text else { return [] }
         guard searchSource == nil, !searchAIWorkFilter.isActive, filter == .all || filter == .text else { return [] }
         return workspace.scratchpads.filter { note in
             guard (searchProject == nil || note.projectName == searchProject),
+                  (parsed.project == nil || note.projectName == parsed.project),
+                  parsed.date.includes(captureDay: CaptureCalendar.dayString(note.updatedAt)),
                   !searchUnfiledOnly || note.projectName == nil,
                   searchScope.includes(captureDay: CaptureCalendar.dayString(note.updatedAt)) else { return false }
             guard !words.isEmpty else { return true }
@@ -914,6 +1017,19 @@ final class AppState: ObservableObject {
     func setTutorialPresented(_ presented: Bool) { isTutorialPresented = presented }
 
     func openLibrary() { navigate(to: .library) }
+
+    /// The Projects tab is a way back to the lobby, including from saved Notes
+    /// and a project's Contents. History can still restore those exact views.
+    func openProjects() {
+        guard !isNavigationBlocked,
+              route != .library || workspace.mode != .collection || !workspace.showsOrbitProjectBoard else { return }
+        beginNavigation(); defer { endNavigation() }
+        workspace.mode = .collection
+        guard workspace.mode == .collection else { return }
+        workspace.showsOrbitProjectBoard = true
+        route = .library
+    }
+
     func openInbox() { navigate(to: .inbox) }
     func showTrash() {
         guard !isNavigationBlocked else { return }
@@ -952,9 +1068,27 @@ final class AppState: ObservableObject {
     /// The same three tab buttons stay mounted while their content changes.
     var primaryBoardRoute: BoardRoute {
         let chain = returnRouteChain(from: route)
-        let context = chain.contains(.search) ? returnRouteChain(from: searchReturnRoute) : chain
+        let context = chain.contains(.search) ? [searchPresentationRoute] : chain
         if context.contains(.library) { return .library }
         if context.contains(.reminders) { return .reminders }
+        return .inbox
+    }
+
+    /// Keep Search attached to the workspace that opened it, including after
+    /// a result replaces the live detail, composer or Settings return slots.
+    var searchPresentationRoute: BoardRoute {
+        var visited: [BoardRoute] = []
+        var current = searchReturnRoute
+        while !visited.contains(current) {
+            visited.append(current)
+            switch current {
+            case .detail: current = searchDetailContext?.origin ?? .inbox
+            case .newTask, .newNote: current = searchReturnCreationRoute
+            case .settings, .trash: current = searchReturnAuxiliaryRoute
+            case .search, .searchNote: return .inbox
+            default: return current
+            }
+        }
         return .inbox
     }
 
@@ -1066,6 +1200,8 @@ final class AppState: ObservableObject {
         // This also applies to composers and auxiliary pages over that result.
         let returnChain = returnRouteChain(from: route)
         if searchSessionEnded || !returnChain.contains(.search) {
+            nextSearchSessionRevision &+= 1
+            searchSessionRevision = nextSearchSessionRevision
             if !returnChain.contains(.search) {
                 searchReturnRoute = route
                 searchReturnFilter = filter
@@ -1128,9 +1264,22 @@ final class AppState: ObservableObject {
         globalSearchFocusRequest &+= 1
     }
 
-    /// Clear visible Search chips without navigating or changing the query.
+    func openSavedAIWork(source: String, project: String?, unfiledOnly: Bool = false) {
+        guard !isNavigationBlocked, !isTutorialPresented,
+              project.map(projectNames.contains) ?? true else { return }
+        beginNavigation(); defer { endNavigation() }
+        searchEverything()
+        query = ""
+        searchAIWorkFilter.tool = source
+        if let project { selectSearchProject(project) }
+        else if unfiledOnly { searchUnfiledProject() }
+    }
+
+    /// Clear visible chips, preserving literal query words and navigation.
     /// This is used by the filters UI inside an existing search session.
     func clearSearchFilters() {
+        let parsed = smartSearch
+        if !parsed.facets.isEmpty { query = parsed.withoutFacets }
         clearSearchRefinements()
     }
 
@@ -1181,12 +1330,24 @@ final class AppState: ObservableObject {
                              endDay: CaptureCalendar.dayString(searchRangeEndDay, timeZone: timeZone))
     }
 
+    /// Editing one field keeps the chosen endpoint in that field. If it crosses
+    /// the other boundary, move that boundary along instead of swapping labels.
+    func setSearchRangeStart(_ day: Date, timeZone: TimeZone = .current) {
+        setSearchRange(start: day, end: max(day, searchRangeEndDay), timeZone: timeZone)
+    }
+
+    func setSearchRangeEnd(_ day: Date, timeZone: TimeZone = .current) {
+        setSearchRange(start: min(searchRangeStartDay, day), end: day, timeZone: timeZone)
+    }
+
     /// Orbit shows global results above the chosen section. A tab click while
     /// searching changes where clearing the field lands without losing filters.
     func selectOrbitDestination(_ destination: BoardRoute) {
         guard !isNavigationBlocked, !isTutorialPresented else { return }
         if route == .search, !query.isEmpty {
             orbitSearchDestination = destination
+        } else if destination == .library {
+            openProjects()
         } else {
             if destination == .reminders { refreshCurrentDay() }
             navigate(to: destination)
@@ -1256,11 +1417,12 @@ final class AppState: ObservableObject {
     /// Keep Settings exports tied to the view that opened it.
     var settingsReturnRoute: BoardRoute { auxiliaryReturnRoute }
 
-    func showSettings() {
+    func showSettings(_ category: SettingsCategory = .aiTools) {
         guard !isNavigationBlocked else { return }
         beginNavigation(); defer { endNavigation() }
         guard !isTutorialPresented else { return }
         if !returnRouteChain(from: route).contains(where: { $0 == .settings || $0 == .trash }) { auxiliaryReturnRoute = route }
+        settingsCategory = category
         route = .settings
     }
 
@@ -1270,15 +1432,8 @@ final class AppState: ObservableObject {
         if settings.isEnabled {
             autoCapture.setPaused(!settings.isPaused)
         } else {
-            autoCaptureSetupRequested = true
-            showSettings()
+            showSettings(.capture)
         }
-    }
-
-    func consumeAutoCaptureSetupRequest() -> Bool {
-        guard autoCaptureSetupRequested else { return false }
-        autoCaptureSetupRequested = false
-        return true
     }
 
     private var composerProjectContext: String? {
@@ -1301,6 +1456,15 @@ final class AppState: ObservableObject {
         status = nil
         newTaskDraft.message = nil
         route = .newTask
+    }
+
+    /// This changes only the draft, never the project being browsed or searched.
+    func chooseNewTaskProject(_ project: String?) throws {
+        guard project.map({ !workspace.isProjectArchived($0) }) ?? true else {
+            throw WorkspaceError.unavailable("Restore this project before adding a new task to it.")
+        }
+        newTaskDraft.destination = ComposerDestination(projectName: project)
+        newTaskDraft.projectWasChosen = true
     }
 
     func openNewNote() {
@@ -1369,6 +1533,7 @@ final class AppState: ObservableObject {
         let destination = boardCaptureProject
         manualInput.receive(pasteboard, projectName: destination, completion: { [weak self] captures, failures in
             guard let self else { return }
+            self.recordManualFiles(captures)
             completion(captures, failures)
             self.reportCaptureResult(captures, errors: failures)
         })
@@ -1400,6 +1565,7 @@ final class AppState: ObservableObject {
             isFileImporting = false
             if !saved.isEmpty, captureNavigationRevision == navigation,
                route != .inbox && route != .reminders { openDaily() }
+            recordManualFiles(saved)
             reportCaptureResult(saved, errors: failures)
         }
     }
@@ -1687,7 +1853,12 @@ final class AppState: ObservableObject {
         do {
             let successor = try store.setTaskCompleted(capture, completed: !capture.isCompleted)
             drafts[capture.id]?.adoptSavedPlanning(from: capture)
-            if capture.isCompleted { clearReminderFeedback(for: capture); onTaskCompleted?() }
+            if capture.isCompleted {
+                clearReminderFeedback(for: capture); onTaskCompleted?()
+                if let project = capture.projectName, let at = capture.taskPlanning?.completedAt {
+                    remember(.completed, project: project, title: "Completed “" + capture.title + "”", ids: [capture.id], at: at)
+                }
+            }
             objectWillChange.send()
             Task {
                 if capture.isCompleted { await reminders.clearForCapture(capture.id) }
@@ -2134,9 +2305,10 @@ final class AppState: ObservableObject {
         } catch { reportFailure("Could not restore the backup: \(error.localizedDescription)") }
     }
 
-    func openAIWorkThread(_ id: UUID) {
+    func openAIWorkThread(_ id: UUID, recordReview: Bool = true) {
         guard !isNavigationBlocked, aiWorkThreadCaptureID != id, store.currentCapture(id: id)?.aiWork != nil else { return }
         aiWorkThreadCaptureID = id
+        if recordReview, let item = store.currentCapture(id: id) { recordAgentAction(item, kind: .reviewed) }
     }
 
     func closeAIWorkThread() {
@@ -2338,14 +2510,18 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
-    func navigateProject(_ project: String?, unfiledOnly: Bool = false) -> Bool {
+    func navigateProject(_ project: String?, unfiledOnly: Bool = false, openContents: Bool = false) -> Bool {
         guard !isNavigationBlocked, project.map({ !workspace.isProjectArchived($0) }) ?? true else { return false }
         let previousWorkspace = navigationSnapshot().workspace
         let previousUnfiledOnly = workspace.explorerUnfiledOnly
         do { try workspace.selectProject(project, unfiledOnly: unfiledOnly) }
         catch { reportFailure(error.localizedDescription); return false }
         beginNavigation(previousWorkspace: previousWorkspace); defer { endNavigation() }
+        if let previous = libraryProjectStorage, previous != project, projectPresentation[previous]?.resumeBatch != nil {
+            projectPresentation[previous]?.resumeBatch = nil
+        }
         libraryProjectStorage = project
+        if openContents { workspace.showsOrbitProjectBoard = false }
         if workspace.explorerUnfiledOnly != previousUnfiledOnly { captureNavigationRevision &+= 1 }
         return true
     }
@@ -2449,8 +2625,9 @@ final class AppState: ObservableObject {
         let captureIDs = Set(byID.keys)
         // Empty scratchpad markers retain project identity, not a live note
         // destination. Effective pending text determines what the user sees.
-        let noteKeys = Set(workspace.snapshot.scratchpads.keys).union(workspace.pendingScratchpads.keys).filter { key in
-            let text = workspace.pendingScratchpads[key] ?? workspace.snapshot.scratchpads[key]?.text ?? ""
+        let pendingNotes = workspace.pendingScratchpadNotes
+        let noteKeys = Set(workspace.snapshot.scratchpads.keys).union(pendingNotes.keys).filter { key in
+            let text = pendingNotes[key]?.text ?? workspace.snapshot.scratchpads[key]?.text ?? ""
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         var projectItemIDs: [String: Set<String>] = [:]
@@ -2461,7 +2638,7 @@ final class AppState: ObservableObject {
             projectItemIDs[WorkspaceSnapshot.projectKey(project), default: []].insert(ProjectWorkspaceIdentity.capture(capture.id))
         }
         for key in noteKeys {
-            let text = workspace.pendingScratchpads[key] ?? workspace.snapshot.scratchpads[key]?.text ?? ""
+            let text = pendingNotes[key]?.text ?? workspace.snapshot.scratchpads[key]?.text ?? ""
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                !workspace.isNoteArchived(project: workspace.snapshot.scratchpads[key]?.projectName) {
                 projectItemIDs[key, default: []].insert("note:" + key)
@@ -2486,6 +2663,7 @@ final class AppState: ObservableObject {
         result.timelineAIWorkFilter = timelineAIWorkFilter
         result.filter = filter; result.pinnedOnly = libraryPinnedOnly
         result.query = String(query.prefix(2_000)); result.searchProject = searchProject
+        result.searchSessionRevision = searchSessionRevision
         result.searchUnfiledOnly = searchUnfiledOnly; result.searchSource = searchSource
         result.searchAIWorkFilter = searchAIWorkFilter
         result.searchScope = searchScope; result.searchDay = searchDay
@@ -2498,10 +2676,10 @@ final class AppState: ObservableObject {
         result.focus = detailFocus; result.focusTarget = navigationFocusTarget
         result.workspace = NavigationWorkspacePresentation(mode: workspace.mode,
             selectedID: workspace.selectedCaptureID, source: workspace.sourceApplication,
-            dateFilter: workspace.dateFilter, originFilter: workspace.originFilter,
+            dateFilter: workspace.dateFilter, selectedDateRange: workspace.selectedDateRange, originFilter: workspace.originFilter,
             snippetsOnly: workspace.snippetsOnly, unfiledOnly: workspace.explorerUnfiledOnly,
             grouping: workspace.explorerGrouping, query: workspace.explorerQuery,
-            dailyFiles: workspace.explorerShowsDailyFiles)
+            dailyFiles: workspace.explorerShowsDailyFiles, showsOrbitProjectBoard: workspace.showsOrbitProjectBoard)
         result.workspaceViewport = workspaceViewport; result.todayPlanningScope = todayPlanningScope
         result.projectPresentation = libraryProject.flatMap { projectPresentation[$0] }
         result.returnContext = NavigationReturnContext(origin: origin, attachmentTaskID: attachmentReturnTaskID,
@@ -2528,6 +2706,7 @@ final class AppState: ObservableObject {
         timelineAIWorkFilter = snapshot.timelineAIWorkFilter
         filter = snapshot.filter
         if snapshot.belongsToSearchSession {
+            searchSessionRevision = snapshot.searchSessionRevision
             query = snapshot.query; searchProject = snapshot.searchProject
             searchUnfiledOnly = snapshot.searchUnfiledOnly; searchSource = snapshot.searchSource
             searchAIWorkFilter = snapshot.searchAIWorkFilter
@@ -2570,7 +2749,22 @@ final class AppState: ObservableObject {
             showCaptureDay(capture)
             return
         }
-        beginNavigation(); defer { endNavigation() }
+        let previousWorkspace = navigationSnapshot().workspace
+        var revealedWorkspace = previousWorkspace
+        if !workspace.includesDate(capture.captureDay) {
+            revealedWorkspace.selectedDateRange = nil
+            revealedWorkspace.dateFilter = .anytime
+        }
+        if let source = revealedWorkspace.source, WorkspaceQuery.sourceName(capture) != source {
+            revealedWorkspace.source = nil
+        }
+        if !revealedWorkspace.originFilter.includes(capture.captureOrigin) { revealedWorkspace.originFilter = .all }
+        // The lobby reads workspace filters; the Contents view below reads its
+        // project presentation. Commit both reveal paths before showing success.
+        do { try workspace.restoreNavigationScope(project: project, presentation: revealedWorkspace) }
+        catch { reportFailure(error.localizedDescription); return }
+        beginNavigation(previousWorkspace: previousWorkspace); defer { endNavigation() }
+        if !filter.includes(capture) { filter = .all }
         var presentation = projectPresentation[project] ?? ProjectNavigationPresentation()
         let type = ProjectWorkspaceFilter(rawValue: presentation.filterRawValue) ?? .all
         if !type.includes(.capture(capture)) { presentation.filterRawValue = ProjectWorkspaceFilter.all.rawValue }
@@ -2668,7 +2862,7 @@ final class AppState: ObservableObject {
 
     /// The task form returns to Daily before macOS resolves notification permission.
     /// Keep failures visible there, even if the user never opens the task detail.
-    private func saveReminderAndReport(for capture: Capture) async {
+    func saveReminderAndReport(for capture: Capture) async {
         let revision = capture.reminderRevision
         let desiredDate = capture.reminderAt
         await reminders.saveReminder(for: capture)
@@ -2929,7 +3123,7 @@ final class AppState: ObservableObject {
     }
 
     func projectDeletionDiscardsEdits(_ project: String) -> Bool {
-        workspace.pendingScratchpads[WorkspaceSnapshot.projectKey(project)] != nil
+        workspace.pendingScratchpadNotes[WorkspaceSnapshot.projectKey(project)] != nil
             || ProjectWorkspaceContents.captures(in: project, from: store.captures)
                 .contains { drafts[$0.id]?.hasRecoverableEdits == true }
     }

@@ -33,8 +33,9 @@ import SwiftUI
 
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
     var label: String {
-        [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription")]
-            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+        [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription"),
+         value("accessibilityValue"), attribute("AXValue")]
+            .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.first { !$0.isEmpty } ?? ""
     }
     var help: String {
         [value("accessibilityHelp"), attribute("AXHelp")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
@@ -295,6 +296,85 @@ import SwiftUI
         return view.subviews.lazy.compactMap { imageInput(in: $0) }.first
     }
 
+    private static func checkExtendedTaskComments(state: AppState, controller: CaptureExtendedWindowController,
+                                                  theme: ThemeSettings, root: URL) async throws {
+        let originalTextSize = theme.textSize
+        let originalSize = controller.window.contentLayoutRect.size
+        defer {
+            controller.window.performClose(nil)
+            theme.setTextSize(originalTextSize)
+            controller.window.setContentSize(originalSize)
+        }
+        theme.setTextSize(.extraLarge)
+        let task = try state.store.createTask(text: "Fictional task with one Extended conversation")
+        let first = try state.store.appendComment(task, text: "Keep the first saved decision visible.")
+        state.openCapture(task.id)
+        let draft = state.selectedDraft!
+        state.openExtendedCapture(task.id)
+        guard let host = controller.window.contentView else { throw NSError(domain: "ExtendedQA", code: 12) }
+        for width: CGFloat in [480, 1020] {
+            controller.window.setContentSize(CGSize(width: width, height: 760))
+            await settle(host)
+            let composer = try await find(host, id: "capture-comment-composer")
+            let saved = try await find(host, id: "capture-comment-card-" + first.id.uuidString)
+            let inputs = nodes(host).filter { $0.identifier == "capture-comment-composer" && !$0.frame.isEmpty }
+            // The hidden placeholder and editor navigation region inherit this
+            // identifier too. Count editable native fields, not decorative AX nodes.
+            let nativeInputs = inputs.compactMap { $0.object as? NSTextView }
+                .filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor }
+            let distinctInputFrames = Set(nativeInputs.map {
+                NSStringFromRect(controller.window.convertToScreen($0.convert($0.bounds, to: nil)))
+            })
+            print("EXTENDED_TASK_COMMENT_GEOMETRY width=\(Int(width)) isTask=\(task.isTask) recovered=\(draft.comment != task.comment) editing=\(draft.editingCommentID?.uuidString ?? "none") host=\(NSStringFromRect(host.bounds)) window=\(NSStringFromRect(controller.window.frame)) distinctInputFrames=\(distinctInputFrames.count) composerLabel=\(String(reflecting: composer.label)) composerFrame=\(NSStringFromRect(composer.frame)) savedFrame=\(NSStringFromRect(saved.frame)) historyBeforeInput=\(saved.frame.minY >= composer.frame.maxY - 1)")
+            for input in inputs {
+                print("EXTENDED_TASK_COMMENT_INPUT role=\(input.role) label=\(String(reflecting: input.label)) frame=\(NSStringFromRect(input.frame)) nativeType=\(String(describing: type(of: input.object)))")
+            }
+            for editor in nodes(host).compactMap({ $0.object as? NSTextView }).filter({ $0.isEditable }) {
+                let frame = controller.window.convertToScreen(editor.convert(editor.bounds, to: nil))
+                let native = ExtendedAXNode(object: editor)
+                print("EXTENDED_TASK_EDITABLE_TEXT nativeType=\(String(describing: type(of: editor))) id=\(native.identifier ?? "") label=\(String(reflecting: native.label)) frame=\(NSStringFromRect(frame)) hidden=\(editor.isHidden) hiddenAncestor=\(editor.isHiddenOrHasHiddenAncestor) fieldEditor=\(editor.isFieldEditor) firstResponder=\(controller.window.firstResponder === editor)")
+            }
+            try render(host, name: "extended-task-comments-\(Int(width))-font140-before-assertions")
+            try expect(Set(nativeInputs.map { ObjectIdentifier($0) }).count == 1
+                && distinctInputFrames.count == 1 && composer.object === nativeInputs.first,
+                "Extended task Comments exposes one distinct input target at \(Int(width)) points")
+            try expect(composer.label == "Write a comment",
+                "Extended task Comments labels its ready input at \(Int(width)) points")
+            try expect(saved.frame.minY >= composer.frame.maxY - 1,
+                "Extended task Comments places its saved conversation before the input at \(Int(width)) points")
+            try expect(!nodes(host).contains {
+                ["detail-section-comments", "capture-close-comment-composer"].contains($0.identifier ?? "")
+                    || ["New comment", "Comments"].contains($0.label)
+            }, "Extended task Comments has no second section heading or disclosure beside its selected tab")
+            let reminder = try await find(host, id: "capture-tab-reminder")
+            try expect(reminder.press(), "Extended task keeps the native Reminder tab")
+            await settle(host)
+            _ = try await find(host, id: "capture-reminder-panel")
+            let comments = try await find(host, id: "capture-tab-comments")
+            try expect(comments.press(), "Extended task returns to the same comment conversation")
+            await settle(host)
+            _ = try await find(host, id: "capture-comment-composer")
+            if width == 480 {
+                try await narrowCommentPosting(host, window: controller.window, capture: task, draft: draft, root: root)
+                _ = try await find(host, id: "capture-comment-composer")
+                try expect(draft.commentComposer.isEmpty && task.commentCount == 2,
+                    "Posting in the narrow Extended task keeps the empty input ready beside two saved comments")
+                let edit = try await find(host, id: "edit-comment-" + first.id.uuidString)
+                try expect(edit.press(), "Extended task can edit the existing saved comment")
+                await settle(host)
+                try expect(draft.editingCommentID == first.id && draft.commentComposer == first.text,
+                    "Extended task edit reuses the same recoverable draft")
+                let cancel = try await find(host, id: "capture-cancel-comment-edit")
+                try expect(cancel.press(), "Extended task can cancel the comment edit")
+                await settle(host)
+                try expect(draft.editingCommentID == nil && draft.commentComposer.isEmpty
+                    && task.commentThread.first == first && task.commentCount == 2,
+                    "Cancel preserves the saved Extended conversation and leaves one ready input")
+            }
+            try render(host, name: "extended-task-comments-\(Int(width))-font140")
+        }
+    }
+
     private static func checkExtendedTaskReading(state: AppState, controller: CaptureExtendedWindowController) async throws {
         let store = state.store
         let task = try store.createTask(text: "Original fictional extended task", planning: TaskPlanning(checklist: [
@@ -456,6 +536,17 @@ import SwiftUI
         try expect(commentTab.press(), "Comments tab is accessible")
         await settle(host)
         try expect(extended.zoom.scale == scale, "Returning to Comments preserves zoom")
+        try expect(!note.isTask && draft.editingCommentID == nil && draft.comment == note.comment,
+                   "The legacy Extended comment fixture remains a non-task without an edit or recovery state")
+        let commentNodes = nodes(host)
+        let hasNewCommentHeading = commentNodes.contains { $0.label == "New comment" }
+        if !hasNewCommentHeading {
+            for item in commentNodes where ["AXStaticText", "AXTextArea", "AXTextField"].contains(item.role)
+                || item.identifier?.contains("comment") == true {
+                print("EXTENDED_COMMENT_HEADER_AX role=\(item.role) id=\(item.identifier ?? "") text=\(String(reflecting: item.label)) frame=\(NSStringFromRect(item.frame))")
+            }
+        }
+        try expect(hasNewCommentHeading, "A non-task capture retains its existing labeled comment composer")
         draft.commentComposer = "Second reply from Extended View."
         await settle(host)
         try render(host, name: "extended-wide-comments")
@@ -520,6 +611,7 @@ import SwiftUI
         extended.window.performClose(nil)
         try expect(store.captures.count == 2, "Extended View never deletes captures")
         try await checkExtendedTaskReading(state: state, controller: extended)
+        try await checkExtendedTaskComments(state: state, controller: extended, theme: coordinator.theme, root: root)
         print("Capture Extended View QA passed (\(checks) checks)")
     }
 }

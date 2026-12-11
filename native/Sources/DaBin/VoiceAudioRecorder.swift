@@ -28,7 +28,7 @@ struct VoiceAudioRecording: Sendable {
 }
 
 enum VoiceAudioRecorderError: LocalizedError {
-    case busy, noSource, microphonePermission, systemPermission, noDisplay, noMicrophone
+    case busy, noSource, microphonePermission, systemPermission, noDisplay, noMicrophone, systemDevice
     case invalidAudio, bufferLimit, durationLimit, storageLimit, noAudio, cancelled
     case exportFailed(String)
 
@@ -36,8 +36,9 @@ enum VoiceAudioRecorderError: LocalizedError {
         switch self {
         case .busy: return "Another recording operation is still in progress."
         case .noSource: return "Choose at least one audio source."
-        case .microphonePermission: return "Allow microphone access in System Settings to record your voice."
-        case .systemPermission: return "Allow screen and system audio recording in System Settings to record Mac audio."
+        case .microphonePermission: return "Allow DaBin in Privacy & Security → Microphone, or choose Mac audio only."
+        case .systemPermission: return "Allow DaBin in Privacy & Security → Screen & System Audio Recording. If already enabled, quit and reopen DaBin, then try again."
+        case .systemDevice: return "Mac audio couldn’t start. Check your sound output and DaBin’s system audio access, then try again."
         case .noDisplay: return "No display is available for Mac audio capture."
         case .noMicrophone: return "No microphone input is available."
         case .invalidAudio: return "The audio device changed or supplied an unsupported audio format."
@@ -67,6 +68,8 @@ enum VoiceAudioRecorderError: LocalizedError {
     @Published private(set) var result: VoiceAudioRecording?
     @Published private(set) var errorMessage: String?
     @Published private(set) var elapsedTime: TimeInterval = 0
+    /// Timestamp input against the pause-aware audio clock, between UI ticks.
+    var commentTime: TimeInterval { writer?.duration ?? elapsedTime }
     var isRecording: Bool { state == .recording }
     var startDate: Date? { writer?.startDate ?? result?.startDate }
     var recoverableDirectoryURL: URL? { ownedDirectory }
@@ -100,7 +103,23 @@ enum VoiceAudioRecorderError: LocalizedError {
         }
     }
 
+    private let microphoneAccess: @MainActor () async -> Bool
+    private let systemRoute: @MainActor (Bool) -> VoiceSystemAudioRoute
+    private let makeSystemInput: @MainActor (VoiceAudioFileWriter) throws -> any VoiceSystemAudioInput
+
+    init(microphoneAccess: @escaping @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
+         systemRoute: @escaping @MainActor (Bool) -> VoiceSystemAudioRoute = VoiceSystemAudioRoute.current(enabled:),
+         makeSystemInput: @escaping @MainActor (VoiceAudioFileWriter) throws -> any VoiceSystemAudioInput = { sink in
+             if #available(macOS 14.2, *) { return VoiceSystemAudioTap(writer: sink) }
+             throw VoiceAudioRecorderError.systemDevice
+         }) {
+        self.microphoneAccess = microphoneAccess
+        self.systemRoute = systemRoute
+        self.makeSystemInput = makeSystemInput
+    }
+
     private var writer: VoiceAudioFileWriter?
+    private var systemInput: (any VoiceSystemAudioInput)?
     private var stream: SCStream?
     private var streamOutput: VoiceAudioStreamOutput?
     private var microphone: AVAudioEngine?
@@ -143,15 +162,13 @@ enum VoiceAudioRecorderError: LocalizedError {
         ownedDirectory = nil
         do {
             if configuration.captureMicrophone {
-                let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+                let allowed = await microphoneAccess()
                 try checkSession(session)
                 guard allowed else { throw VoiceAudioRecorderError.microphonePermission }
             }
             var display: SCDisplay?
-            if configuration.captureSystemAudio {
-                guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-                    throw VoiceAudioRecorderError.systemPermission
-                }
+            let route = systemRoute(configuration.captureSystemAudio)
+            if route == .screenKit {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 try checkSession(session)
                 guard let first = content.displays.first else { throw VoiceAudioRecorderError.noDisplay }
@@ -162,6 +179,9 @@ enum VoiceAudioRecorderError: LocalizedError {
             writer = sink
             sink.onFailure = { [weak self] error in
                 Task { @MainActor [weak self] in await self?.interrupt(error.localizedDescription, session: session) }
+            }
+            if route == .audioTap {
+                systemInput = try makeSystemInput(sink)
             }
             if let display {
                 let output = VoiceAudioStreamOutput(writer: sink) { [weak self] error in
@@ -199,11 +219,13 @@ enum VoiceAudioRecorderError: LocalizedError {
                 hasMicrophoneTap = true
                 engine.prepare()
             }
-            sink.begin()
+            // Waiting in an OS consent dialog must not count as recorded time.
+            if let systemInput { try await transition { try await systemInput.start() } }
             if let stream { try await transition { try await stream.startCapture() } }
             try checkSession(session)
             guard state == .preparing else { throw VoiceAudioRecorderError.cancelled }
             try microphone?.start()
+            sink.begin()
             state = .recording
             observeInterruptions(session: session)
             startElapsedTimer(session: session, maximumDuration: configuration.maximumDuration)
@@ -211,7 +233,13 @@ enum VoiceAudioRecorderError: LocalizedError {
             guard generation == session else { throw VoiceAudioRecorderError.cancelled }
             guard stopTask == nil else { throw VoiceAudioRecorderError.cancelled }
             await stopHardware()
-            if let writer { _ = try? await writer.finish(interruption: error.localizedDescription) }
+            guard generation == session else { throw VoiceAudioRecorderError.cancelled }
+            let error = VoiceSystemAudioRoute.recordingError(error)
+            if let writer {
+                _ = try? await writer.finish(interruption: error.localizedDescription)
+                guard generation == session else { throw VoiceAudioRecorderError.cancelled }
+                if writer.discardEmptySetup() { ownedDirectory = nil; self.writer = nil }
+            }
             errorMessage = error.localizedDescription
             state = .failed
             throw error
@@ -227,7 +255,10 @@ enum VoiceAudioRecorderError: LocalizedError {
         elapsedTimer?.invalidate()
         elapsedTimer = nil
         state = .paused
-        do { if let stream { try await transition { try await stream.stopCapture() } } }
+        do {
+            if let systemInput { try await transition { try await systemInput.pause() } }
+            if let stream { try await transition { try await stream.stopCapture() } }
+        }
         catch {
             await interrupt(error.localizedDescription, session: generation)
             throw error
@@ -242,6 +273,7 @@ enum VoiceAudioRecorderError: LocalizedError {
         let session = generation
         writer?.resume()
         do {
+            if let systemInput { try await transition { try await systemInput.start() } }
             if let stream { try await transition { try await stream.startCapture() } }
             try checkSession(session)
             guard state == .paused else { throw VoiceAudioRecorderError.cancelled }
@@ -373,6 +405,9 @@ enum VoiceAudioRecorderError: LocalizedError {
         if hasMicrophoneTap { microphone?.inputNode.removeTap(onBus: 0) }
         hasMicrophoneTap = false
         microphone = nil
+        let input = systemInput
+        systemInput = nil
+        await input?.close()
         let capture = stream
         stream = nil
         try? await capture?.stopCapture()
@@ -432,6 +467,7 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
         let format: AVAudioFormat
         var file: AVAudioFile?
         var frames: AVAudioFramePosition = 0
+        var lastStart: AVAudioFramePosition?
     }
     /// One producer-owned deep copy transfers to the serial file queue. The
     /// private buffer is never returned or shared with the producer; its only
@@ -577,10 +613,19 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
         }
         guard var track = tracks[source], track.format == buffer.format else { throw VoiceAudioRecorderError.invalidAudio }
         let target = AVAudioFramePosition((offset * track.format.sampleRate).rounded())
-        // Reject overlapping stale buffers after a pause/device restart. A
-        // sub-millisecond timestamp jitter may overlap a few existing frames;
-        // dropping that buffer would silently lose speech, so stop recoverably.
-        guard target + 48 >= track.frames else { throw VoiceAudioRecorderError.invalidAudio }
+        // A device clock can run a few parts per million faster than host
+        // time. Nudge a private copy by one frame as needed instead of treating
+        // accumulated drift as a format change. Never replay out-of-order data.
+        let tolerance = max(1, AVAudioFramePosition(track.format.sampleRate / 1_000))
+        if let previous = track.lastStart {
+            guard target > previous, track.frames - target <= 20 * tolerance else {
+                throw VoiceAudioRecorderError.invalidAudio
+            }
+            if track.frames - target > tolerance, buffer.frameLength > 1 {
+                buffer.frameLength -= 1
+            }
+        }
+        track.lastStart = target
         try silence(until: max(track.frames, target), track: &track)
         try reserve(Int64(buffer.frameLength) * 2 * Int64(track.format.channelCount))
         try track.file?.write(from: buffer)
@@ -644,6 +689,18 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
                 } catch { continuation.resume(throwing: error) }
             }
         }
+    }
+    /// Only after finish has drained writes. Never remove CAFs, partial samples
+    /// or unknown files just because device setup failed.
+    func discardEmptySetup() -> Bool {
+        let manifest = directory.appendingPathComponent("recording.json")
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
+              names == [manifest.lastPathComponent],
+              let contents = try? Data(contentsOf: manifest) else { return false }
+        do { try FileManager.default.removeItem(at: manifest) } catch { return false }
+        if rmdir(directory.path) == 0 { return true }
+        try? contents.write(to: manifest, options: .withoutOverwriting)
+        return false
     }
     func markFailure(_ message: String) throws {
         try manifest(status: "recoverable-error", duration: duration, interruption: message)

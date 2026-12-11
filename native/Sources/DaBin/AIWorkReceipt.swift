@@ -232,9 +232,7 @@ struct AIWorkMetadata: Codable, Hashable, Sendable {
     var originalSourceURL: URL? { sourceDeliverableURL ?? sourceConversationURL }
 
     var claudeConversationURL: URL? {
-        guard source == "Claude", workspace == "/Claude", threadID.utf8.count == 36,
-              let id = UUID(uuidString: threadID) else { return nil }
-        return URL(string: "https://claude.ai/chat/" + id.uuidString.lowercased())
+        Self.conversationURL(source: source, workspace: workspace, threadID: threadID, provider: "Claude")
     }
 
     var figmaDeliverableURL: URL? {
@@ -246,9 +244,16 @@ struct AIWorkMetadata: Codable, Hashable, Sendable {
     }
 
     var codexConversationURL: URL? {
-        guard source == "Codex", threadID.utf8.count == 36,
-              let id = UUID(uuidString: threadID) else { return nil }
-        return URL(string: "codex://threads/" + id.uuidString.lowercased())
+        Self.conversationURL(source: source, workspace: workspace, threadID: threadID, provider: "Codex")
+    }
+
+    static func conversationURL(source: String, workspace: String, threadID: String, provider: String) -> URL? {
+        guard source == provider, threadID.utf8.count == 36, let id = UUID(uuidString: threadID) else { return nil }
+        if provider == "Codex" { return URL(string: "codex://threads/" + id.uuidString.lowercased()) }
+        if provider == "Claude", workspace == "/Claude" {
+            return URL(string: "https://claude.ai/chat/" + id.uuidString.lowercased())
+        }
+        return nil
     }
 
     var isFigmaLinkOnly: Bool {

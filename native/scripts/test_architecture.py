@@ -20,11 +20,22 @@ def fixture():
         "Sources/DaBin/NavigationHistory.swift": "import Foundation\nstruct NavigationReconciliation { func resolve() {} }",
         "Sources/DaBin/TaskPlanning.swift": "import Foundation\nenum TaskPlanningPolicy { func plan() {} }",
         "Sources/DaBin/CaptureSnapshotPayload.swift": "import Foundation\nenum CaptureSnapshotPayload { func encoded(_ value: CaptureSnapshot) {} }",
+        "Sources/DaBin/AIWorkConnection.swift": "import Foundation\nstruct AIWorkConnection {}\nstruct AIWorkProjectSelection {}",
+        "Sources/DaBin/CodexChatReview.swift": "import Foundation\nstruct CodexChatReview {}",
         "Sources/DaBin/VoiceTranscriptionTypes.swift": "import Foundation\nstruct VoiceHelperRequest: Codable { let command: String }",
     }
 
 
 class SwiftLexicalTests(unittest.TestCase):
+    def test_meeting_context_cannot_add_network_or_legacy_cloud_speech(self):
+        for token in ["URLSession", "URLRequest", "NWConnection", "Process", "WKWebView", "SFSpeechRecognizer"]:
+            sources = fixture()
+            sources["Sources/DaBin/MeetingContext.swift"] = "import Foundation\nlet leak = " + token + "()"
+            self.assertTrue(any(item["rule"] == "meeting.local-only" for item in check_sources(sources)), token)
+        sources = fixture()
+        sources["Sources/DaBin/MeetingContext.swift"] = 'import Foundation\nlet text = "URLSession is not used"'
+        self.assertEqual(check_sources(sources), [])
+
     def test_comments_and_strings_keep_locations_without_hiding_interpolation(self):
         source = '/* outer /* CaptureStore() */ end */\nlet text = "CaptureStore() \\(Task.run())"\n'
         scanned = code_only(source)
@@ -64,10 +75,15 @@ class ArchitectureTests(unittest.TestCase):
     def test_each_policy_rejects_real_effect_owner_dependency(self):
         cases = [("NavigationHistory.swift", "NavigationReconciliation", "CaptureStore"),
                  ("TaskPlanning.swift", "TaskPlanningPolicy", "CaptureRepository"),
-                 ("CaptureSnapshotPayload.swift", "CaptureSnapshotPayload", "Capture")]
+                 ("CaptureSnapshotPayload.swift", "CaptureSnapshotPayload", "Capture"),
+                 ("AIWorkConnection.swift", "AIWorkConnection", "UserDefaults"),
+                 ("AIWorkConnection.swift", "AIWorkProjectSelection", "CaptureStore"),
+                 ("CodexChatReview.swift", "CodexChatReview", "AIWorkSyncController")]
         for filename, name, forbidden in cases:
             sources = fixture()
-            sources["Sources/DaBin/" + filename] = f"struct {name} {{ let owner: {forbidden} }}"
+            path = "Sources/DaBin/" + filename
+            opening = f"{name} {{"
+            sources[path] = sources[path].replace(opening, opening + f"\nlet owner: {forbidden}\n", 1)
             with self.subTest(name=name):
                 self.assertTrue(any(forbidden in x["message"] for x in check_sources(sources)))
 

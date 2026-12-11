@@ -61,7 +61,7 @@ import SwiftUI
                 Text("Archived cards").font(.system(size: 21, weight: .semibold, design: .rounded))
                 Spacer()
                 Button("Done") { state.showingArchivedCards = false }
-                    .readerButtonStyle(.automatic).keyboardShortcut(.cancelAction).disabled(state.isArchiveOperationRunning)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction).disabled(state.isArchiveOperationRunning)
                     .accessibilityIdentifier("archived-cards-done")
             }
             Text("Restore items to your workspace. Their files, notes and task dates are kept.")
@@ -89,7 +89,7 @@ import SwiftUI
                                         do { _ = try await state.manageProject(name: project, action: .restore); error = nil }
                                         catch { self.error = error.localizedDescription }
                                     }
-                                }.readerButtonStyle(.automatic).accessibilityIdentifier("archived-project-restore-" + project)
+                                }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("archived-project-restore-" + project)
                             }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { archiveSurface(project: project) }
                         }
                         ForEach(captures) { capture in
@@ -98,7 +98,7 @@ import SwiftUI
                                     CaptionSelectionButton(state: state, captures: [capture])
                                     Spacer(minLength: 0)
                                     Button("Restore") { Task { await restore(captures: [capture]) } }
-                                        .readerButtonStyle(.automatic).accessibilityIdentifier("archived-card-restore-" + capture.id.uuidString)
+                                        .buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("archived-card-restore-" + capture.id.uuidString)
                                 }
                                 HStack(alignment: .center, spacing: 12) {
                                     let media = CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture)
@@ -124,7 +124,7 @@ import SwiftUI
                                 }
                                 Spacer(minLength: 0)
                                 Button("Restore") { Task { await restore(captures: [], notes: [note]) } }
-                                    .readerButtonStyle(.automatic).accessibilityIdentifier("archived-note-restore-" + WorkspaceSnapshot.projectKey(note.projectName))
+                                    .buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("archived-note-restore-" + WorkspaceSnapshot.projectKey(note.projectName))
                             }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { archiveSurface(project: note.projectName) }
                         }
                     }
@@ -132,7 +132,7 @@ import SwiftUI
                 if !captures.isEmpty || !notes.isEmpty {
                     Button("Restore displayed cards and notes") {
                         Task { await restore(captures: captures, notes: notes) }
-                    }.readerButtonStyle(.automatic).accessibilityIdentifier("archived-cards-restore-visible")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("archived-cards-restore-visible")
                 }
             }
             if let error { Text(error).font(.system(size: 12)).foregroundStyle(Palette.task) }

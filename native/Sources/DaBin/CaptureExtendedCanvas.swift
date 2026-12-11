@@ -14,6 +14,19 @@ struct ExtendedCaptureCanvas: View {
     @ObservedObject var zoom: CaptureZoomState
     private let textSourceOverride: CaptureTextSource?
     var onOpenOriginal: (() -> Void)? = nil
+    private struct SavedFileRequest: Equatable {
+        let required: Bool
+        let file: AIWorkConversationFile?
+    }
+    private struct SavedFileResult {
+        let request: SavedFileRequest
+        let snapshot: OutgoingFileSnapshot?
+    }
+    private enum OriginalSource {
+        case managed
+        case verified(OutgoingFileSnapshot)
+    }
+    @State private var savedFile: SavedFileResult?
 
     init(store: CaptureStore, capture: Capture, zoom: CaptureZoomState,
          textContentOverride: String? = nil, onOpenOriginal: (() -> Void)? = nil) {
@@ -25,26 +38,18 @@ struct ExtendedCaptureCanvas: View {
     }
 
     var body: some View {
+        let request = SavedFileRequest(required: AIWorkFileRetention(capture: capture).isFileOutput,
+                                      file: capture.aiWork == nil ? nil : AIWorkConversationFile(store: store, item: capture))
         Group {
-            switch capture.kind {
-            case .image:
-                if let file = CapturePreviewFileReference.original(store: store, capture: capture) {
-                    ExtendedCaptureImage(file: file, title: capture.title, zoom: zoom, onOpenOriginal: onOpenOriginal)
-                } else { unavailable }
-            case .pdf:
-                if let url = store.managedURL(for: capture) {
-                    ExtendedCapturePDF(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
-                } else { unavailable }
-            case .video:
-                if let url = store.managedURL(for: capture) {
-                    ExtendedCaptureVideo(url: url, onOpenOriginal: onOpenOriginal)
-                } else { unavailable }
-            case .document, .ai, .file:
-                if let url = store.managedURL(for: capture) {
-                    ExtendedCaptureQuickLook(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
-                } else { unavailable }
-            case .text, .task, .link:
-                ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: capture.kind == .link ? contentLink : nil)
+            if request.required {
+                if let result = savedFile, result.request == request {
+                    if let snapshot = result.snapshot { originalContent(source: .verified(snapshot)) }
+                    else { unavailable }
+                } else {
+                    ProgressView().controlSize(.small).accessibilityLabel("Checking saved file")
+                }
+            } else {
+                originalContent(source: .managed)
             }
         }
         .background {
@@ -64,6 +69,71 @@ struct ExtendedCaptureCanvas: View {
         .accessibilityIdentifier("capture-extended-canvas")
         .onAppear { configureContentKind() }
         .onChange(of: capture.kind) { _, _ in configureContentKind() }
+        .task(id: request) {
+            guard request.required else { savedFile = nil; return }
+            let snapshot: OutgoingFileSnapshot?
+            do { snapshot = try await request.file?.prepareSnapshot() }
+            catch { snapshot = nil }
+            guard !Task.isCancelled else { return }
+            let current = store.currentCapture(id: capture.id) === capture
+                && AIWorkConversationFile(store: store, item: capture) == request.file
+            savedFile = SavedFileResult(request: request, snapshot: current ? snapshot : nil)
+        }
+    }
+
+    private func originalURL(_ source: OriginalSource) -> URL? {
+        switch source {
+        case .managed: store.managedURL(for: capture)
+        case .verified(let snapshot): snapshot.url
+        }
+    }
+
+    private func originalReference(_ source: OriginalSource) -> CapturePreviewFileReference? {
+        switch source {
+        case .managed: CapturePreviewFileReference.original(store: store, capture: capture)
+        case .verified(let snapshot):
+            CapturePreviewFileReference(root: snapshot.url.deletingLastPathComponent(),
+                                        relativePath: snapshot.url.lastPathComponent)
+        }
+    }
+
+    @ViewBuilder private func originalContent(source: OriginalSource) -> some View {
+        Group {
+            if let file = GoogleWorkspaceFile(capture: capture) {
+                VStack(alignment: .leading, spacing: 8) {
+                    GoogleWorkspacePreview(store: store, capture: capture, file: file)
+                        .frame(maxHeight: capture.thumbnailRelativePath == nil ? 78 : 250)
+                    if capture.kind == .link {
+                        ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: contentLink)
+                    }
+                }
+            } else if SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) {
+                HTMLFileDetails(capture: capture, originalAvailable: originalURL(source) != nil,
+                                onOpenOriginal: onOpenOriginal)
+                    .padding(12)
+            } else {
+                switch capture.kind {
+                case .image:
+                    if let file = originalReference(source) {
+                        ExtendedCaptureImage(file: file, title: capture.title, zoom: zoom, onOpenOriginal: onOpenOriginal)
+                    } else { unavailable }
+                case .pdf:
+                    if let url = originalURL(source) {
+                        ExtendedCapturePDF(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
+                    } else { unavailable }
+                case .video:
+                    if let url = originalURL(source) {
+                        ExtendedCaptureVideo(url: url, onOpenOriginal: onOpenOriginal)
+                    } else { unavailable }
+                case .document, .ai, .file:
+                    if let url = originalURL(source) {
+                        ExtendedCaptureQuickLook(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
+                    } else { unavailable }
+                case .text, .task, .link:
+                    ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: capture.kind == .link ? contentLink : nil)
+                }
+            }
+        }
     }
 
     private var isTextual: Bool { capture.kind == .text || capture.kind == .task || capture.kind == .link }
@@ -93,7 +163,9 @@ struct ExtendedCaptureCanvas: View {
     }
 
     private var unavailable: some View {
-        CapturePreviewFailure(message: "The saved file is unavailable. Its capture details are still kept.",
+        CapturePreviewFailure(message: AIWorkFileRetention(capture: capture).isFileOutput
+                              ? AIWorkFileRetention.unavailable.detail
+                              : "The saved file is unavailable. Its capture details are still kept.",
                               retry: nil, openOriginal: onOpenOriginal)
             .accessibilityIdentifier("capture-extended-unavailable")
     }

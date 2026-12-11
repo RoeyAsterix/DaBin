@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import audit_concurrency as audit
+from test_architecture import fixture as architecture_fixture
 
 
 class ConcurrencyAuditTests(unittest.TestCase):
@@ -21,13 +22,8 @@ class ConcurrencyAuditTests(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("synthetic " + name)
-        for filename, source in {
-            "NavigationHistory.swift": "struct NavigationReconciliation {}",
-            "TaskPlanning.swift": "enum TaskPlanningPolicy {}",
-            "CaptureSnapshotPayload.swift": "enum CaptureSnapshotPayload {}",
-            "VoiceTranscriptionTypes.swift": "import Foundation\nstruct VoiceHelperRequest: Codable {}",
-        }.items():
-            (self.root / "Sources/DaBin" / filename).write_text(source)
+        for path, source in architecture_fixture().items():
+            (self.root / path).write_text(source)
         self.output = self.root / "audit-result"
 
     def test_plan_enables_complete_checking_and_promotes_all_warnings(self):

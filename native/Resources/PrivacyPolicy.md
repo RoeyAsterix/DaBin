@@ -1,6 +1,6 @@
 # DaBin privacy & your data
 
-Updated 21 November 2026
+Updated 11 December 2026
 
 ## Your daily board stays on your Mac
 
@@ -8,7 +8,27 @@ DaBin saves the content you choose to paste, drop or type: text, links, files, t
 
 DaBin has no account, cloud sync, ads or developer analytics. The developer does not receive your captures or searches. Text recognition and transcription run on your Mac. DaBin does not track you across apps or websites.
 
+## Optional Apple Intelligence assistance
+
+When you choose Catch me up, Find actions or Draft with Apple Intelligence, DaBin passes short excerpts of the relevant saved items to Apple’s on-device language model. The model runs on this Mac. DaBin keeps source links with the result so you can review the saved work. You choose which tasks to add, which files to include in a handoff and whether to use the suggested brief. Apple Intelligence is optional in Settings → AI Tools → Use Apple Intelligence. It is off when no preference has been saved; an existing explicit on/off choice is preserved. Turning it off blocks new model requests, cancels active generation and rejects late results even if you enable it again. Voice recording and transcription, ordinary local search, saved transcripts and earlier saved recaps remain available. This option does not enable Private Cloud Compute or another external AI provider.
+
+## Meeting context on this Mac
+
+Meeting assistant can use the selected named project's saved notes, earlier transcripts and saved items as background. New recordings offer this choice in Recording options; existing meetings retain transcript-only scope until you enable project context. An optional agenda, names and terminology brief is saved with the recording. Review project context works before and during recording; during recording it searches using your brief and latest comments without starting generative inference.
+
+Retrieval reads DaBin's existing local archive, never scans other folders, follows links or contacts a service. Unfiled meetings do not search across projects. Deleted, archived, unrelated-project and later-dated captures are excluded. Saved transcript corrections take precedence over the original transcript. Generated recaps are not fed back as historical transcript evidence.
+
+A bounded request-scoped text index uses keyword matching and installed Apple sentence embeddings where available. Context vectors remain in memory for that request; no separate persistent vector database or downloaded embedding model is created. A short selection of historical excerpts goes only to Apple's on-device system model with the current transcript. Background records are not evidence of a new assignment or decision. No hosted inference, cloud transcription, upload or cloud fallback is used. Missing local models produce an error; explicit generic model setup remains separate from processing meeting content.
+
+The exact background excerpts, source identifiers and revision hashes supplied to a recap are saved with it so you can inspect them. These excerpts remain part of that recap even if an original source is later edited or deleted; changed or unavailable sources are labeled. Refreshing the draft replaces its background excerpts. Turning off project context and refreshing produces a transcript-only draft. Local meeting metadata and context excerpts share the archive's normal backup, export and deletion behavior and are not separately encrypted by DaBin.
+
 ## Local text recognition and search
+
+Search recognizes a small set of local type/date phrases and shows them as removable filters. Quoted phrases stay literal; spelling suggestions apply only when you choose them. Matching text is highlighted using your Appearance preference. Neither queries nor these preferences are sent to a search provider.
+
+Optional image-content search uses a separately downloaded TinyCLIP model. Choosing Download & enable contacts GitHub for about 169 MB of model files; that host receives your IP address and ordinary download information. DaBin verifies fixed file sizes and checksums before compiling the models on this Mac. Saved images and query text are not uploaded. There is no cloud fallback and no video analysis.
+
+Image search creates a private, rebuildable vector cache under this Mac's user cache folder. This is separate from the temporary encrypted text-index cache described below; image vectors persist between launches and are not encrypted by DaBin. They contain image-derived numeric representations, not a copy of the original image or a history of query text. Deleted captures are excluded immediately and their cached vectors are pruned as the library refreshes. Search image contents can be disabled, or its model and vector cache removed, from Search. Image indexing runs while Search is open, one saved image at a time, and pauses in Low Power Mode or under serious thermal pressure. Similarity results can be inaccurate.
 
 DaBin uses Apple frameworks on this Mac to recognize text in saved images, screenshots, PDFs and supported text documents. It reads DaBin's own saved copy after the capture succeeds. Recognition does not record the live screen, contact a website, use an external AI service or upload the file or recognized text. It does not require Screen Recording permission.
 
@@ -44,7 +64,7 @@ Four or more successful automatic actions in the same capture hour appear as an 
 
 ## Optional voice captions
 
-Voice recording starts only when you choose **+ → Voice recording → Start recording**. It records audio played by this Mac and, by default, your microphone. You can disable the microphone before starting. macOS asks for the relevant permissions. On macOS 14, system audio capture uses ScreenCaptureKit and its Screen Recording permission; DaBin does not register a video output, save screen frames or make a screen video. Some protected audio is unavailable. DaBin excludes its own playback from system audio capture. Use headphones to reduce microphone echo and tell participants before recording.
+Choose **+ → Meeting assistant → Start recording** to record Mac audio, your microphone or both. In Recording options, **Test audio** checks the selected inputs for three seconds and discards the temporary clip without archiving or transcribing it. macOS asks for the relevant permissions. On macOS 14.2 and later, DaBin can request system audio alone with Core Audio. It uses ScreenCaptureKit with Screen Recording permission on earlier systems or when screen access is already available. DaBin does not register a video output, save screen frames or make a screen video. Some protected audio is unavailable. DaBin excludes its own playback from system audio capture. Use headphones to reduce microphone echo and tell participants before recording.
 
 The header shows a red ear while audio recording is active, and the island/corner robot holds a recorder. Pause stops audio capture and the reels. Stop & save retains a local M4A original with the meeting's start date, time and selected project. Sessions stop at one hour or 1 GiB of raw audio. Sleep, a device interruption or a limit can finish and save a partial recording. Temporary raw tracks and a destination receipt remain in the local VoicePending folder until the archived caption commits; interrupted recordings are recoverable from the recording panel. They are removed after successful import. No recording resumes automatically after sleep or launch.
 
@@ -58,13 +78,21 @@ Models are kept in VoiceModels inside the DaBin data folder; helper scratch audi
 
 ## Optional AI work import
 
-Choose **Connect Codex** in Settings → Capture → AI work. macOS asks you to select your local Codex sessions folder and DaBin keeps a read-only bookmark. DaBin reads local workspace paths, conversation identifiers and titles or a short opening prompt to build the project and chat picker. Choose a workspace, all its chats or individual chats, a date scope, and a destination in DaBin. Each connected project has its own chat selection and destination.
+Opening Settings → AI Tools checks for supported installed apps and the expected Codex sessions folder. Discovery uses local app and folder metadata. When local assistance is enabled and available, DaBin can also ask Apple Intelligence to identify additional AI apps using public app metadata, such as app names, from the Applications folders on this Mac. The on-device model can suggest a setup action using the detected tools. Paths, chats and file contents stay out of these model requests. Discovery does not create a connection.
+
+Choose **Connect Codex** in Settings → AI Tools. macOS asks you to select your local Codex sessions folder and DaBin keeps a read-only bookmark. DaBin reads local workspace paths, conversation identifiers and titles or a short opening prompt to build the project and chat picker. Choose a workspace, all its chats or individual chats, a date scope, and a destination in DaBin. Each connected project has its own chat selection and destination.
 
 DaBin saves completed user prompts, available final replies, conversation and turn identifiers, dates, reported file changes, explicit output references, and historical file contents when present in the record. It saves the names of MCP servers associated with an exchange. Internal model reasoning, tool arguments and tool results are excluded. You can search the saved exchanges offline. Opening the original chat reads visible user and assistant messages, including progress updates, from the connected local history within your selection. A current file revealed in Finder can differ from the saved version. Codex operates under its own account and data settings.
 
 DaBin watches for changes while open and catches up when it reopens. **All chats** includes future chats in that workspace. **Pause capture** defers imports until you resume. You can stop syncing individual projects or disconnect Codex and remove its history bookmark. Previously saved captures remain in your archive. Older activity-export connections can switch to automatic capture.
 
 **Import Claude chats** reads a data export you select on your Mac. You choose which conversations to save. DaBin stores their visible prompts, replies, dates, conversation identifiers and any MCP server names identified by tool calls in the export. It copies files you explicitly attach to an exchange.
+
+DaBin checks a few named export locations and can look for recognizable export folders inside a folder you choose. Discovery uses folder and file names. Choose a result to grant read-only access to that export folder. You can preview and import files once, or choose a project and enable watching. A watch saves new and changed supported files from the top level of the connected folder, including changes it finds when DaBin reopens. Disconnect removes the grant. Saved copies stay in your archive until you remove them.
+
+In AI Tools you can also review MCP servers declared by supported apps. A configured server and a server recorded in a project’s imported work are labeled separately. DaBin reads the configuration you authorize locally. Server commands and credentials stay out of Apple Intelligence requests.
+
+For supported public HTTPS servers, choosing to list tools sends a technical request to the displayed server. That server receives your IP address and the MCP protocol messages needed to return its tool catalog. DaBin sends no project contents or saved account credentials and does not invoke any listed tool. Other connections can be managed in the original AI app.
 
 **Save Figma Make work** stores the editor link, text, date, optional file and any MCP server names you supply. Opening the editor link takes you to Figma. Importing either source takes place locally without signing in to Claude or Figma through DaBin. Items you select for a project ZIP include their saved conversation text, MCP server names when present, and attachments.
 

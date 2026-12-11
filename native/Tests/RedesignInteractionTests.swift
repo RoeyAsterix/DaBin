@@ -304,7 +304,7 @@ import SwiftUI
         defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
         try click(frame, in: window)
         await settle()
-        guard let menu = tracking.menus.first(where: { $0.items.contains { $0.title == "Source and file details" } }) else {
+        guard let menu = tracking.menus.first(where: { menuItems($0).contains { $0.title == "Source and file details" } }) else {
             throw missing("The card's real native More menu")
         }
         try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
@@ -312,8 +312,12 @@ import SwiftUI
         return .classic(menu)
     }
 
+    @MainActor private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
+    }
+
     @MainActor private static func menuItem(_ menu: NSMenu, title: String, id: String? = nil) throws -> NSMenuItem {
-        guard let item = menu.items.first(where: { $0.title == title }) else { throw missing("More item: " + title) }
+        guard let item = menuItems(menu).first(where: { $0.title == title }) else { throw missing("More item: " + title) }
         try expect(item.isEnabled && !item.isHidden && item.action != nil,
             "The real More item is enabled and actionable: \(title)")
         if let id {
@@ -340,16 +344,31 @@ import SwiftUI
         switch menu {
         case .classic(let native):
             let item = try menuItem(native, title: title, id: id)
-            return { native.performActionForItem(at: native.index(of: item)) }
+            guard let owner = item.menu else { throw missing("Owning menu for " + title) }
+            return { owner.performActionForItem(at: owner.index(of: item)) }
         case .bubble:
+            let section: String?
+            switch title {
+            case "Source and file details": section = "File & details"
+            case "Focus and schedule task", "Start focus", "Pause focus", "Resume focus": section = "Edit & plan"
+            case "Minimize capture", "Expand capture": section = "Organize"
+            default: section = nil
+            }
+            try await bubbleMenuPage(section)
             let button = try await bubbleMenuButton(title, id: id)
             return { try expect(button.press(), "The Bubble menu button dispatches \(title)") }
         }
     }
 
-    private static func moreActionsPage(_ menu: CardMenu) async throws {
-        if case .bubble = menu {
-            try expect(try await bubbleMenuButton(DaBinMenuHeading.moreActions.rawValue).press(), "Open the Bubble More actions page")
+    private static func bubbleMenuPage(_ section: String?) async throws {
+        while true {
+            let panel = try await find(id: "bubble-action-menu")
+            guard let back = nodes(panel.object).first(where: { $0.label == "Back to previous menu" }) else { break }
+            try expect(back.press(), "Return to the capture menu root")
+            await settle()
+        }
+        if let section {
+            try expect(try await bubbleMenuButton(section).press(), "Open the Bubble " + section + " page")
             await settle()
         }
     }
@@ -357,7 +376,6 @@ import SwiftUI
     @MainActor private static func cardAction(_ capture: Capture, title: String, id: String? = nil,
                                               window: NSWindow) async throws {
         let menu = try await cardMenu(capture, window: window)
-        if title != "Turn into task" && title != "Copy" { try await moreActionsPage(menu) }
         let perform = try await moreAction(menu, title: title, id: id)
         try perform()
         await settle()
@@ -403,7 +421,12 @@ import SwiftUI
         try await type("bad", label: "Height")
         try expect(!(try await find(id: "settings-workspace-size-apply")).isEnabled && sizing.defaultWorkspaceSize == nil,
                    "Invalid dimensions disable Apply without changing the current preference")
+        let guidance = try await find(id: "settings-workspace-size-validation")
+        try expect(guidance.label?.contains("whole numbers greater than zero") == true && !guidance.frame.isEmpty,
+                   "Invalid dimensions show an accessible, visible explanation beside the fields")
         try await type("600", label: "Height")
+        try expect(!allNodes().contains { $0.identifier == "settings-workspace-size-validation" },
+                   "Correcting the dimensions removes the error without changing Apply behavior")
         try await press(id: "settings-workspace-size-apply")
         try expect(sizing.defaultWorkspaceSize == CGSize(width: 655, height: 600),
                    "Native width and height fields pass both edits when Apply is clicked")
@@ -560,7 +583,6 @@ import SwiftUI
         try expect(capture.taskPlanning?.focusSession?.isRunning == true, "The native More Start action starts the persisted focus session")
         try await cardAction(capture, title: "Minimize capture", window: window)
         let minimizedMenu = try await cardMenu(capture, window: window)
-        try await moreActionsPage(minimizedMenu)
         let minimizedPause = try await moreAction(minimizedMenu, title: "Pause focus", id: "task-focus-menu-\(capture.id.uuidString)")
         try expect(capture.isMinimized, "A minimized running capture retains its enabled native More Pause action")
         try snapshot(hosting, at: evidence.appendingPathComponent("task-running-minimized-380.png"))
@@ -756,18 +778,16 @@ import SwiftUI
             }
             let menu = try await cardMenu(capture, window: window)
             _ = try await moreAction(menu, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
-            try await moreActionsPage(menu)
             _ = try await moreAction(menu, title: "Source and file details")
             _ = try await moreAction(menu, title: "Focus and schedule task")
             _ = try await moreAction(menu, title: "Resume focus", id: "task-focus-menu-\(capture.id.uuidString)")
             _ = try await moreAction(menu, title: "Move to Recently Deleted")
             switch menu {
             case .classic(let native):
-                try expect(native.items.contains { $0.title == "File to project" && $0.isEnabled && !$0.isHidden && $0.submenu != nil },
+                try expect(menuItems(native).contains { $0.title == "File to project" && $0.isEnabled && !$0.isHidden && $0.submenu != nil },
                            "The narrow Classic More menu retains its native project-assignment submenu")
             case .bubble:
-                try expect(try await bubbleMenuButton("Back to previous menu").press(), "Return to the Bubble capture actions")
-                await settle()
+                try await bubbleMenuPage("Organize")
                 try expect(try await bubbleMenuButton(DaBinMenuHeading.projectChoice.rawValue).press(), "Open the Bubble project choices")
                 await settle()
                 let originalProject = capture.projectName

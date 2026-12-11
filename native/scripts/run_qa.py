@@ -26,17 +26,20 @@ NONFOCUS = ["ProjectFileArchiveTests", "ExplorerTransferTests", "ExplorerQueryTe
             "LocalContentSearchTests", "LocalDOCXTextExtractorTests", "SearchScopeStateTests",
             "HourlyGroupingTests", "DayExportTests", "DayExportUITests", "WeeklyStateTests", "InputTests", "AutoCaptureServiceTests", "AutoCaptureRobotPresenterTests", "AutoCaptureRobotCelebrationTests",
             "SoftwareUpdateTests", "UpdateConfigurationTests", "RobotMotionTests", "IslandRobotChoreographyTests", "RobotLifecycleTests", "RobotAppFrameTests", "QuietOrbitRenderTests", "WalkthroughRobotPlaybackTests"]
-NONFOCUS += ["AIWorkStoreTests", "AIWorkSyncTests", "AIWorkPresentationTests",
+NONFOCUS += ["AIWorkStoreTests", "AIWorkSyncTests", "AIProjectChatTests", "AIWorkPresentationTests",
              "CodexRolloutReaderTests", "CodexZstdInputTests", "CodexSessionMembershipTests", "CodexSessionFolderTests", "CodexAutomaticCaptureTests",
-             "AIWorkWorkflowTests", "AIWorkConversationUITests", "ClaudeChatImportTests", "FigmaMakeImportTests"]
-NONFOCUS.append("HandoffExportTests")
+             "AIWorkWorkflowTests", "AIWorkConversationUITests", "AIProjectChatsUITests", "ClaudeChatImportTests", "FigmaMakeImportTests"]
+NONFOCUS += ["AIImportDateTests", "AIToolDiscoveryTests", "AIToolClassificationTests"]
+NONFOCUS += ["AIExportDiscoveryTests", "AIExportWatchTests", "AIExportBurstTests", "MCPConnectionTests", "MCPWorkspaceDiscoveryTests"]
+NONFOCUS += ["HandoffExportTests", "LocalAssistanceServiceTests", "LocalAssistanceTaskTests"]
 WINDOW = ["RedesignInteractionTests", "WindowResizeInteractionTests", "WindowTests", "WeeklyWindowTests", "FilterResizeTests", "RobotDropTests", "DailyCaptureTests", "HeaderInteractionTests", "WorkspaceWindowTests", "RobotWindowTransitionTests"]
 WINDOW.append("DetailPreviewInteractionTests")
+WINDOW.append("SmartSearchUITests")
 WINDOW.append("TaskExternalAccessibilityTests")
 WINDOW.append("CaptureDetailReadabilityTests")
 WINDOW.append("CaptureDetailNavigationTests")
 WINDOW.append("TaskPlanInteractionTests")
-WINDOW.append("TaskCommentsPresentationTests")
+WINDOW += ["TaskCommentsPresentationTests", "LocalAssistanceReviewUITests"]
 WINDOW.append("CaptureExtendedInteractionTests")
 WINDOW.append("PreviewZoomOwnershipTests")
 WINDOW.append("PreviewReadingPerformanceTests")
@@ -68,12 +71,15 @@ NONFOCUS.append("DesktopPresentationTests")
 NONFOCUS.append("OrbitThreadConnectionsTests")
 NONFOCUS.append("OrbitProjectLinesTests")
 WINDOW.append("ProjectManagementInteractionTests")
-NONFOCUS += ["VoiceAudioRecorderTests", "VoiceCaptionStorageTests", "VoiceRecordingCoordinatorTests", "VoiceTranscriptionLifecycleTests", "VoiceQuitCoordinatorTests"]
+NONFOCUS += ["VoiceAudioRecorderTests", "VoiceCaptionStorageTests", "MeetingAssistantTests", "MeetingContextTests", "VoiceRecordingCoordinatorTests", "VoiceTranscriptionLifecycleTests", "VoiceQuitCoordinatorTests"]
 NONFOCUS.append("TaskAttachmentDropTests")
 NONFOCUS += ["ReMarkableLibraryTests", "ReMarkableSyncTests", "ReMarkableSafetyTests", "ReMarkableProjectMappingTests"]
-WINDOW.append("ReMarkableSettingsTests")
+WINDOW += ["ReMarkableSettingsTests", "AIToolsSettingsUITests", "AppearanceSettingsUITests"]
 WINDOW.append("VoiceCaptionPlaybackTests")
 WINDOW += ["VoiceRecordingRobotTests", "VoiceUIInteractionTests"]
+NONFOCUS += ["SmartSearchTests", "LocalImageSearchTests"]
+NONFOCUS.append("AppleIntelligenceConsentTests")
+NONFOCUS.append("IslandPointerInteractionTests")
 MODULE = "DaBinTestCore"
 NONFOCUS.append("CapturePreviewPerformanceTests")
 NONFOCUS.append("BoredRobotArtworkTests")
@@ -83,6 +89,7 @@ NONFOCUS.append("SearchResultExcerptTests")
 NONFOCUS += ["CaptureAnnotationTests", "ReminderAlertCoordinatorTests", "CommentDraftArchiveTests"]
 NONFOCUS.append("ExternalTransferProcessTests")
 NONFOCUS += ["ProjectWorkspaceStateTests", "ProjectWorkspaceExportTests", "ProjectWorkspaceViewTests"]
+NONFOCUS += ["ProjectResumeTests", "CaptureAttachmentIndexTests"]
 NONFOCUS.append("ProjectWorkspaceCardTests")
 WINDOW.append("SearchWindowTests")
 WINDOW.append("TaskPriorityTagTests")
@@ -95,7 +102,7 @@ WINDOW.append("TimelineCalendarTests")
 WINDOW.append("TodayTaskCardTests")
 WINDOW.append("WeeklyLayoutTests")
 WINDOW.extend(["OrbitHeaderInteractionTests", "OrbitProjectBoardTests"])
-WINDOW.append("DailyGridLayoutTests")
+WINDOW.extend(["DailyGridLayoutTests", "CaptionCardDensityTests"])
 NONFOCUS.append("NavigationHistoryTests")
 WINDOW += ["WorkspaceZoomTests", "WorkspaceZoomLayoutTests", "WorkspaceInputTests", "WorkspaceZoomPerformanceTests", "ViewportLifecycleTests"]
 WINDOW.append("NavigationGestureTests")
@@ -121,13 +128,18 @@ WINDOW.append("RobotPlacementTests")
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "SmartSearchUITests": "COMPLETE: SmartSearchUITests finished every fixture and cleanup",
+    "AppearanceSettingsUITests": "COMPLETE: AppearanceSettingsUITests finished every fixture and cleanup",
+    "AIToolsSettingsUITests": "COMPLETE: AIToolsSettingsUITests finished every fixture and cleanup",
     "DesktopPresentationTests": "COMPLETE: DesktopPresentationTests finished every fixture and cleanup",
     "OrbitHeaderInteractionTests": "COMPLETE: OrbitHeaderInteractionTests finished every fixture and cleanup",
     "OrbitProjectBoardTests": "COMPLETE: OrbitProjectBoardTests finished every fixture and cleanup",
     "AIWorkConversationUITests": "COMPLETE: AIWorkConversationUITests finished every fixture and cleanup",
+    "AIProjectChatsUITests": "COMPLETE: AIProjectChatsUITests finished every fixture and cleanup",
     "VoiceRecordingRobotTests": "COMPLETE: VoiceRecordingRobotTests finished every fixture and cleanup",
     "VoiceUIInteractionTests": "COMPLETE: VoiceUIInteractionTests finished every fixture and cleanup",
     "TaskCommentsPresentationTests": "COMPLETE: TaskCommentsPresentationTests finished every fixture and cleanup",
+    "LocalAssistanceReviewUITests": "COMPLETE: LocalAssistanceReviewUITests finished every fixture and cleanup",
     "DaBinMenuInteractionTests": "COMPLETE: DaBinMenuInteractionTests finished every fixture and cleanup",
     "ReMarkableSettingsTests": "COMPLETE: ReMarkableSettingsTests finished every fixture and cleanup",
     "TaskExternalAccessibilityTests": "COMPLETE: TaskExternalAccessibilityTests finished every fixture and cleanup",
@@ -153,6 +165,7 @@ NATIVE_COMPLETION_MARKERS = {
     "CollectionCardPresentationTests": "COMPLETE: CollectionCardPresentationTests finished every fixture and cleanup",
     "DailyCaptureTests": "COMPLETE: DailyCaptureTests finished every fixture and cleanup",
     "DailyGridLayoutTests": "COMPLETE: DailyGridLayoutTests finished every fixture and cleanup",
+    "CaptionCardDensityTests": "COMPLETE: CaptionCardDensityTests finished every fixture and cleanup",
     "DetailPreviewInteractionTests": "COMPLETE: DetailPreviewInteractionTests finished every fixture and cleanup",
     "ExplorerCaptureCardPresentationTests": "COMPLETE: ExplorerCaptureCardPresentationTests finished every fixture and cleanup",
     "ExplorerKeyboardTests": "COMPLETE: ExplorerKeyboardTests finished every fixture and cleanup",
@@ -167,6 +180,7 @@ NATIVE_COMPLETION_MARKERS = {
     "ProjectManagementInteractionTests": "COMPLETE: ProjectManagementInteractionTests finished every fixture and cleanup",
     "ProjectRecordingRobotTests": "COMPLETE: ProjectRecordingRobotTests finished every fixture and cleanup",
     "ProjectWorkspaceCardTests": "COMPLETE: ProjectWorkspaceCardTests finished every fixture and cleanup",
+    "ProjectResumeTests": "COMPLETE: ProjectResumeTests finished every fixture and cleanup",
     "ProjectWorkspaceViewTests": "COMPLETE: ProjectWorkspaceViewTests finished every fixture and cleanup",
     "RobotCloseVisualTests": "COMPLETE: RobotCloseVisualTests finished every fixture and cleanup",
     "RobotVisualConsistencyTests": "COMPLETE: RobotVisualConsistencyTests finished every fixture and cleanup",
@@ -435,6 +449,8 @@ def input_snapshot(selected):
     paths += [ROOT / "scripts/run_qa.py", ROOT / "scripts/test.sh", ROOT / "scripts/project_inventory.py",
               ROOT / "scripts/check_architecture.py", ROOT / "scripts/swift_source_scan.py",
               ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
+    if "LocalImageSearchTests" in selected:
+        paths += sorted(path for path in (ROOT / "Tests/Fixtures/TinyCLIP").rglob("*") if path.is_file())
     if "DomainTests" in selected:
         paths.append(ROOT / "Handoff/implementation/search-cases.json")
     if "ReMarkableLibraryTests" in selected:
@@ -787,6 +803,7 @@ def main():
             arguments = [executable]
             if name == "DomainTests": arguments.append(ROOT / "Handoff/implementation/search-cases.json")
             if name == "ReMarkableLibraryTests": arguments.append(ROOT / "Tests/Fixtures/ReMarkable")
+            if name == "LocalImageSearchTests": arguments.append(ROOT / "Tests/Fixtures/TinyCLIP")
             if fixture_root:
                 verify_fixture_root(fixture_root)
             environment = {**os.environ, FIXTURE_ROOT_ENV: fixture_root["path"]} if fixture_root else None

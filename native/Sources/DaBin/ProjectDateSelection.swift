@@ -1,12 +1,14 @@
 import Foundation
 
-/// A session-only project filter. Civil date keys keep the selected day or
-/// calendar week stable when a week crosses a month, year or DST boundary.
+/// A session-only project filter. Civil date keys keep days, calendar weeks
+/// and inclusive ranges stable across month, year and DST boundaries.
 struct ProjectDateSelection: Equatable {
     enum Mode: String, CaseIterable {
-        case day, week
+        case day, week, range
 
-        var title: String { self == .day ? "Day" : "Week" }
+        var title: String {
+            switch self { case .day: return "Day"; case .week: return "Week"; case .range: return "Between" }
+        }
     }
 
     let mode: Mode
@@ -24,6 +26,16 @@ struct ProjectDateSelection: Equatable {
             startDay = day
             endDay = day
         }
+    }
+
+    /// A range stores only its civil boundaries, never an array of every day.
+    /// Choosing the end before the start still yields the same inclusive range.
+    init(start: Date, end: Date, calendar: Calendar = .current) {
+        mode = .range
+        let first = CaptureCalendar.dayString(start, timeZone: calendar.timeZone)
+        let last = CaptureCalendar.dayString(end, timeZone: calendar.timeZone)
+        startDay = min(first, last)
+        endDay = max(first, last)
     }
 
     func includes(day: String) -> Bool { day >= startDay && day <= endDay }
@@ -94,7 +106,7 @@ struct ProjectDateSelection: Equatable {
         formatter.timeZone = calendar.timeZone
         formatter.dateStyle = .full
         formatter.timeStyle = .none
-        if startDay == endDay { return "Day: \(formatter.string(from: start))" }
-        return "Week: \(formatter.string(from: start)) through \(formatter.string(from: end))"
+        if startDay == endDay { return "\(mode == .range ? "Between" : "Day"): \(formatter.string(from: start))" }
+        return "\(mode == .range ? "Between" : "Week"): \(formatter.string(from: start)) through \(formatter.string(from: end))"
     }
 }

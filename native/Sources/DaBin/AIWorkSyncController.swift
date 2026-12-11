@@ -3,135 +3,17 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Only the user-selected export folder is opened. Paths inside a receipt are descriptive metadata.
-enum AIWorkExportFolder {
-    static let suffix = ".dabin-ai.json"
-
-    struct Revision: Equatable, Sendable {
-        let device: dev_t
-        let inode: ino_t
-        let size: off_t
-        let modifiedSeconds: Int
-        let modifiedNanoseconds: Int
-        let changedSeconds: Int
-        let changedNanoseconds: Int
-
-        fileprivate init(_ info: stat) {
-            device = info.st_dev
-            inode = info.st_ino
-            size = info.st_size
-            modifiedSeconds = info.st_mtimespec.tv_sec
-            modifiedNanoseconds = info.st_mtimespec.tv_nsec
-            changedSeconds = info.st_ctimespec.tv_sec
-            changedNanoseconds = info.st_ctimespec.tv_nsec
-        }
-    }
-
-    /// The exporter uses POSIX realpath, including macOS's /private prefix. Foundation
-    /// removes that prefix from /tmp and /var, so a URL.path comparison can drop valid turns.
-    static func workspacePath(_ folder: URL) throws -> String {
-        guard folder.isFileURL, let path = realpath(folder.path, nil) else {
-            throw CaptureStoreError.invalidOriginal("Choose an existing Codex workspace.")
-        }
-        defer { free(path) }
-        return FileManager.default.string(withFileSystemRepresentation: path, length: strlen(path))
-    }
-
-    static func entries(in folder: URL) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            .filter { !$0.hasPrefix(".") && $0.hasSuffix(suffix) }.sorted()
-    }
-
-    private static func openDirectory(_ folder: URL) throws -> Int32 {
-        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-        guard directory >= 0 else { throw POSIXError(.EACCES) }
-        return directory
-    }
-
-    static func revisions(in folder: URL) throws -> [(name: String, revision: Revision?)] {
-        let directory = try openDirectory(folder)
-        defer { close(directory) }
-        return try entries(in: folder).map { name in
-            try Task.checkCancellation()
-            var info = stat()
-            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                  info.st_mode & S_IFMT == S_IFREG else { return (name, nil) }
-            return (name, Revision(info))
-        }
-    }
-
-    static func receipt(named name: String, in folder: URL, revision: Revision? = nil) throws -> AIWorkReceipt {
-        guard name == (name as NSString).lastPathComponent, name.hasSuffix(suffix) else {
-            throw CaptureStoreError.invalidManagedPath
-        }
-        let directory = try openDirectory(folder)
-        defer { close(directory) }
-        let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw CaptureStoreError.invalidOriginal("Could not read the activity file.") }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-              info.st_size >= 0, info.st_size <= AIWorkReceipt.maximumBytes else {
-            throw CaptureStoreError.invalidOriginal("Activity must be a regular file within the import size limit.")
-        }
-        let before = Revision(info)
-        if let revision, revision != before { throw CocoaError(.fileReadUnknown) }
-        let data = try file.read(upToCount: AIWorkReceipt.maximumBytes + 1) ?? Data()
-        guard fstat(fd, &info) == 0, Revision(info) == before, data.count == before.size else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        return try AIWorkReceipt.decode(data)
-    }
-
-    // A completed turn stays imported after its last capture is permanently deleted.
-    // Store a marker only after every output has committed. Partial turns retry by output identity.
-    static func completionMarker(for receipt: AIWorkReceipt, in directory: URL) throws -> URL {
-        let key = try JSONEncoder().encode([receipt.source, receipt.workspace, receipt.threadID, receipt.turnID])
-        let digest = SHA256.hash(data: key).map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent(digest)
-    }
-}
-
 /// Provider sheets keep one operation alive while preparing files and saving
 /// multiple exchanges. The same runner also works for one already-built receipt.
 typealias AIWorkManualImportOperation = @MainActor () async throws -> Void
 typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOperation) async throws -> Void
 
 @MainActor final class AIWorkSyncController: ObservableObject {
-    struct ProjectSelection: Codable, Equatable, Sendable {
-        let workspace: String
-        let threadIDs: Set<String>?
-        var destination: String?
-        let since: Date?
-        var until: Date? = nil
-        var fileTypes: Set<AIWorkFileType>? = nil
-
-        func includesFile(path: String, nittyGrittyEnabled: Bool) -> Bool {
-            !nittyGrittyEnabled || fileTypes?.contains(AIWorkFileType.type(for: path)) != false
-        }
-
-        func includes(threadID: String, date: Date) -> Bool {
-            (threadIDs?.contains(threadID) ?? true) && CodexImportWindow(since: since, until: until).contains(date)
-        }
-    }
-
-    struct Connection: Codable {
-        let bookmark: Data?
-        let workspace: String
-        let since: Date?
-        var paused: Bool
-        // Existing bookmarks refer to exported receipts and must retain that scope.
-        var source: Source?
-        var projects: [ProjectSelection]?
-        var usesHistory: Bool { source == .codexSessions }
-        var hasSelectedChats: Bool { projects?.contains { $0.threadIDs?.isEmpty != true } ?? true }
-
-        enum Source: String, Codable { case codexSessions }
-    }
+    typealias ProjectSelection = AIWorkProjectSelection
+    typealias Connection = AIWorkConnection
 
     @Published private(set) var nittyGrittyEnabled: Bool
-    enum ProjectPickerRequest: Equatable { case projects, settings }
+    enum ProjectPickerRequest: Equatable { case projects, settings, project(String) }
     @Published var projectPickerRequest: ProjectPickerRequest?
     @Published private(set) var connection: Connection?
     @Published private(set) var folderURL: URL?
@@ -146,13 +28,30 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             if syncing && oldValue != selectedProject { checkAgain = true }
         }
     }
-    var onImport: (([Capture]) -> Void)?
+    // Kept separate from the destination of legacy automatic Codex connections.
+    @Published var manualImportProject: String? {
+        didSet { defaults?.set(manualImportProject ?? "", forKey: Self.manualProjectKey) }
+    }
+    @TaskLocal private static var selectedActionDate: Date?
+    var onSelectedActivity: (([Capture], Date) -> Void)? {
+        didSet { exportWatch.onSelectedActivity = onSelectedActivity }
+    }
+    var onSelectedImport: ((Capture) -> Void)? {
+        didSet { exportWatch.onSelectedImport = onSelectedImport }
+    }
+    var onImport: (([Capture]) -> Void)? {
+        didSet { exportWatch.onImport = onImport }
+    }
 
+    let exportFolders: AIToolExportFolders
+    let exportWatch: AIExportWatchController
+    let recentCodexChats = CodexRecentChatIndex()
     private let store: CaptureStore
     private let defaults: UserDefaults?
     private let sessionMembership: CodexSessionMembership
     private static let connectionKey = "DaBin.aiWork.connection.v1"
     private static let nittyGrittyKey = "DaBin.aiWork.nittyGritty.v1"
+    private static let manualProjectKey = "DaBin.aiWork.manualProject.v1"
     private static let projectKey = "DaBin.aiWork.project.v1"
     private var observer: DispatchSourceFileSystemObject?
     private var historyObservation: CodexHistoryObservation?
@@ -227,8 +126,14 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
          sessionMembership: CodexSessionMembership = .shared) {
         self.store = store
         self.defaults = defaults
+        let folders = AIToolExportFolders(defaults: defaults)
+        self.exportFolders = folders
+        self.exportWatch = AIExportWatchController(folders: folders, store: store, defaults: defaults)
         self.sessionMembership = sessionMembership
-        selectedProject = defaults?.string(forKey: Self.projectKey)
+        let previousProject = defaults?.string(forKey: Self.projectKey)
+        selectedProject = previousProject
+        let manual = defaults?.string(forKey: Self.manualProjectKey) ?? previousProject
+        manualImportProject = manual.flatMap { $0.isEmpty ? nil : $0 }
         nittyGrittyEnabled = defaults?.bool(forKey: Self.nittyGrittyKey) ?? false
     }
 
@@ -395,6 +300,82 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     func canReadOriginalChat(_ work: AIWorkMetadata) -> Bool { originalChatSelection(for: work) != nil }
 
+    /// A project's chat list is independent of delivered file cards and their
+    /// date/type filters. Only explicitly connected scopes may contribute rows.
+    func projectChats(destination: String?) async throws -> [AIProjectChat] {
+        if let config = connection, config.usesHistory, let folder = folderURL {
+            _ = recoverChangedHistory(folder, config: config)
+        }
+        guard let config = connection, config.usesHistory, let folder = folderURL else { return [] }
+        let selections = projectChatSelections(config).filter {
+            $0.threadIDs?.isEmpty != true && (destination == nil || $0.destination == destination)
+        }
+        let token = generation
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        let chats = try await AIProjectChatCatalog.discover(in: folder, selections: selections,
+                                                           membership: sessionMembership)
+        try checkCurrent(token)
+        return chats.filter { canReadProjectChat($0) }
+    }
+
+    private func projectChatSelections(_ config: Connection) -> [ProjectSelection] {
+        config.projects ?? [ProjectSelection(workspace: config.workspace, threadIDs: nil,
+                                            destination: selectedProject, since: config.since)]
+    }
+
+    /// Only an explicit selection can establish that a particular chat is missing.
+    /// Unreadable or excluded history belonging to other projects is not a warning here.
+    func unavailableProjectChatCount(in chats: [AIProjectChat], destination: String?) -> Int {
+        guard let config = connection, config.usesHistory, folderURL != nil else { return 0 }
+        return projectChatSelections(config).reduce(into: 0) { count, selection in
+            guard destination == nil || selection.destination == destination,
+                  let requested = selection.threadIDs else { return }
+            let available = Set(chats.lazy.filter {
+                $0.source == "Codex" && $0.workspace == selection.workspace && $0.destination == selection.destination
+            }.map(\.threadID))
+            count += requested.subtracting(available).count
+        }
+    }
+
+    func canReadProjectChat(_ chat: AIProjectChat) -> Bool {
+        projectChatSelection(for: chat) != nil
+    }
+
+    func projectChatDates(_ chat: AIProjectChat) -> AIImportDates? {
+        guard let selection = projectChatSelection(for: chat) else { return nil }
+        return AIImportDates(since: selection.since, until: selection.until)
+    }
+
+    private func projectChatSelection(for chat: AIProjectChat) -> ProjectSelection? {
+        guard chat.source == "Codex", let config = connection, config.usesHistory, folderURL != nil else { return nil }
+        return projectChatSelections(config).first {
+            $0.workspace == chat.workspace && $0.destination == chat.destination
+                && $0.threadIDs?.contains(chat.threadID) != false
+        }
+    }
+
+    /// Uses recorded workspace/thread identity, never text or a path embedded in
+    /// a prompt. Revoking or changing the connection cancels the result after IO.
+    func readProjectChat(_ chat: AIProjectChat) async throws -> [CodexVisibleMessage] {
+        if let config = connection, config.usesHistory, let folder = folderURL {
+            _ = recoverChangedHistory(folder, config: config)
+        }
+        guard let selection = projectChatSelection(for: chat), let folder = folderURL else {
+            throw CaptureStoreError.invalidOriginal("This chat is no longer connected to this DaBin project. Choose its chat again in AI imports.")
+        }
+        let token = generation
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        let messages = try await Self.inBackground {
+            try await CodexSessionFolder.visibleMessages(in: folder, workspace: chat.workspace,
+                threadID: chat.threadID, since: selection.since, until: selection.until)
+        }
+        try checkCurrent(token)
+        guard canReadProjectChat(chat) else { throw CaptureStoreError.captureCancelled }
+        return messages
+    }
+
     func readOriginalChat(_ work: AIWorkMetadata) async throws -> [CodexVisibleMessage] {
         if let active = connection, active.usesHistory, let folder = folderURL {
             _ = recoverChangedHistory(folder, config: active)
@@ -417,7 +398,10 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     /// Project management can change filing destinations while a source scan is in flight.
     func remapDestination(from source: String, to destination: String?) {
+        if let destination { exportWatch.projectRenamed(from: source, to: destination) }
+        else { exportWatch.projectRemoved(source) }
         if selectedProject == source { selectedProject = destination }
+        if manualImportProject == source { manualImportProject = destination }
         guard var config = connection, var projects = config.projects,
               projects.contains(where: { $0.destination == source }) else { return }
         for index in projects.indices where projects[index].destination == source { projects[index].destination = destination }
@@ -429,6 +413,15 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
         cancelWork()
         scannedSessions.removeAll()
         if !config.paused { beginWatching(folder) }
+    }
+
+    /// Only explicitly recorded provider provenance can influence a project's
+    /// setup suggestions. Ordinary imported filenames do not identify an AI tool.
+    func providersPreviouslyUsed(in project: String?) -> Set<AIToolProvider> {
+        guard let project else { return [] }
+        let names = Set(store.captures.lazy.filter { $0.projectName == project && $0.deletedAt == nil }
+            .compactMap { $0.aiWork?.source })
+        return Set(AIToolProvider.allCases.filter { names.contains($0.title) })
     }
 
     private func establish(folder: URL, workspace: String, since: Date?, paused: Bool, source: Connection.Source?,
@@ -526,6 +519,7 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     private func cancelWork() {
         generation &+= 1
+        recentCodexChats.reset()
         observer?.cancel()
         observer = nil
         historyObservation = nil
@@ -544,27 +538,29 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     private func beginWatching(_ folder: URL) {
         if let connection, connection.usesHistory {
-            guard connection.hasSelectedChats else {
-                status = "Sync is off for all chats"
-                return
-            }
             let token = generation
+            refreshRecentCodexChats()
+            guard generation == token else { return }
             historyObservation = CodexHistoryObservation(folder: folder) { [weak self] in
                 guard let self, self.generation == token else { return }
-                self.scheduleScan()
+                self.refreshRecentCodexChats()
+                if self.generation == token, self.connection?.hasSelectedChats == true { self.scheduleScan() }
             }
             // Catch up if this filesystem drops/coalesces notifications, or the Mac sleeps.
-            // Fingerprints keep unchanged sessions out of the reader.
+            // The same timer refreshes the read-only review even when imports are off.
             let timer = DispatchSource.makeTimerSource(queue: .main)
-            let interval: DispatchTimeInterval = historyObservation?.isWatching == true ? .seconds(60) : .seconds(5)
+            let interval = CodexHistoryObservation.catchUpInterval(watching: historyObservation?.isWatching == true,
+                                                                   importsSelected: connection.hasSelectedChats)
             timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
             timer.setEventHandler { [weak self] in
                 guard let self, self.generation == token else { return }
-                self.syncNow()
+                self.refreshRecentCodexChats()
+                if self.generation == token { self.syncNow() }
             }
             historyRefresh = timer
             timer.resume()
-            syncNow()
+            if connection.hasSelectedChats { syncNow() }
+            else { status = "Sync is off for all chats" }
             return
         }
         let fd = open(folder.path, O_EVTONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -586,6 +582,16 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             stream.resume()
         }
         syncNow()
+    }
+
+    func refreshRecentCodexChats() {
+        guard let config = connection, config.usesHistory, let folder = folderURL, let observedDirectory,
+              !recoverChangedHistory(folder, config: config) else { return }
+        let token = generation
+        recentCodexChats.refresh(folder: folder) { [weak self] in
+            guard let self, self.generation == token else { return false }
+            return HistoryDirectory(folder) == observedDirectory
+        }
     }
 
     private func scheduleScan() {
@@ -657,7 +663,10 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             manualImportCount -= 1
             if manualImportCount == 0 { isImportingSelectedWork = false }
         }
-        try await operation()
+        // Nested receipt saves share their picker action time. Concurrent imports keep independent dates.
+        try await Self.$selectedActionDate.withValue(Self.selectedActionDate ?? Date()) {
+            try await operation()
+        }
     }
 
     /// User-picked exports use the same archive, search indexing and preview pipeline as watched Codex turns.
@@ -666,10 +675,58 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             guard receipt.source == "Claude" || receipt.source == "Figma Make" else {
                 throw CaptureStoreError.invalidOriginal("Choose a Claude chat or Figma Make export.")
             }
-            _ = try await store.importAIWork(receipt, projectName: project,
+            let added = try await store.importAIWork(receipt, projectName: project,
                 didImport: { [weak self] capture in self?.onImport?([capture]) },
                 commitGuard: { !Task.isCancelled && commitGuard() })
+            if let first = added.first {
+                onSelectedImport?(first)
+                onSelectedActivity?([first], Self.selectedActionDate ?? Date())
+            }
         }
+    }
+
+    /// Import only files the user picked from this tool's linked export folder.
+    func importExportFiles(_ urls: [URL], from provider: AIToolProvider, project: String?) async throws -> AIToolExportImportResult {
+        let acceptedAt = Date()
+        var savedFiles: [Capture] = []
+        defer { if !savedFiles.isEmpty { onSelectedActivity?(savedFiles, acceptedAt) } }
+        var result = AIToolExportImportResult()
+        let link = exportFolders.id(for: provider)
+        try await withSelectedWorkImport {
+            try await exportFolders.withFolder(for: provider) { folder in
+                let current = { self.exportFolders.id(for: provider) == link && !Task.isCancelled }
+                for url in urls {
+                    guard current() else {
+                        result.interruption = "Import stopped before all selected files were saved."
+                        break
+                    }
+                    do {
+                        guard AIToolExportFolders.contains(url, in: folder) else {
+                            throw CaptureStoreError.invalidOriginal("Choose a file inside the linked export folder.")
+                        }
+                        if let saved = try await exportWatch.importPicked(url, folder: folder,
+                            from: provider, project: project, onSaved: { savedFiles.append($0) }, isCurrent: current) {
+                            if saved { result.saved += 1 } else { result.alreadySaved += 1 }
+                            continue
+                        }
+                        let capture = try await store.importFile(url, projectName: project) {
+                            current() && AIToolExportFolders.contains(url, in: folder)
+                        }
+                        result.saved += 1
+                        savedFiles.append(capture)
+                        onImport?([capture])
+                        onSelectedImport?(capture)
+                    } catch {
+                        guard current() else {
+                            result.interruption = "Import stopped before all selected files were saved."
+                            break
+                        }
+                        result.failures.append(url.lastPathComponent + " — " + error.localizedDescription)
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private func readFolder(_ folder: URL, config: Connection, token: UInt) async {

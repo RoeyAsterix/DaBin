@@ -82,14 +82,15 @@ final class ApplicationCoordinator {
             reduceMotion: { [weak quickAccess] in
                 quickAccess?.quietMode == true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             })
-        let state = AppState(store: store, previews: previews, contentIndex: contentIndex, reminders: reminders,
+        let state = AppState(store: store, previews: previews, contentIndex: contentIndex,
+                             imageSearch: LocalImageSearchController(storeRoot: store.root, defaults: defaults), reminders: reminders,
                              updates: updates, robotPlacement: robotPlacement,
                              autoCapture: autoCapture, quickAccessSettings: quickAccess,
                              workspaceZoom: WorkspaceZoomSettings(defaults: defaults),
                              reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults),
                              aiWorkSync: AIWorkSyncController(store: store, defaults: defaults),
                              focusSessions: TaskFocusCoordinator(store: store, applicationEvents: applicationEvents,
-                                 workspaceEvents: workspaceEvents))
+                                 workspaceEvents: workspaceEvents), voiceRecordingDefaults: defaults)
         state.reMarkableSync.onWillUpdate = { [weak previews, weak contentIndex] capture in
             await previews?.cancel(for: capture.id)
             await contentIndex?.cancel(for: capture.id)
@@ -245,7 +246,7 @@ final class ApplicationCoordinator {
             openSearch: { [weak corners] in corners?.openSearch() },
             focusRobot: { [weak corners] in corners?.focusRobot() },
             checkForUpdates: { [weak state, weak corners] in
-                state?.showSettings()
+                state?.showSettings(.access)
                 corners?.showBoard()
                 state?.updates.checkForUpdates()
             },
@@ -335,6 +336,7 @@ final class ApplicationCoordinator {
         store.startArchiveRepair()
         state.reMarkableSync.start()
         state.aiWorkSync.start()
+        state.aiWorkSync.exportWatch.start()
     }
 
     /// Runtime publishers announce before storage changes. Keep protection for
@@ -449,6 +451,7 @@ final class ApplicationCoordinator {
         sessionEvents.stop()
         state.clipboardRetention.shutdown()
         state.reMarkableSync.stop()
+        state.aiWorkSync.exportWatch.stop()
         state.aiWorkSync.stop()
         store.cancelArchiveRepair()
         lifecycle.stop()

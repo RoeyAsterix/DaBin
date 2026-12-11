@@ -34,11 +34,7 @@ enum WorkspaceDateFilter: String, CaseIterable, Codable, Identifiable {
         }
     }
     func includes(_ day: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard self != .anytime else { return true }
-        let upper = CaptureCalendar.dayString(now, timeZone: calendar.timeZone)
-        let distance = self == .today ? 0 : self == .lastSevenDays ? 6 : 29
-        let start = calendar.date(byAdding: .day, value: -distance, to: now) ?? now
-        return day >= CaptureCalendar.dayString(start, timeZone: calendar.timeZone) && day <= upper
+        WorkspaceDateWindow(filter: self, now: now, calendar: calendar).includes(day: day)
     }
 }
 
@@ -126,6 +122,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
     var explorerShowsDailyFiles: Bool?
     /// Optional for older workspaces. Each complete project order can include
     /// both capture identities and that project's scratchpad identity.
+    var projectResumeHistory: [String: [ProjectResumeAction]]?
     var projectItemOrders: [String: [String]]?
 
     static func projectKey(_ name: String?) -> String { name.map { "project:" + $0 } ?? "inbox:" }
@@ -140,7 +137,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
     }
 
     func validated() throws -> WorkspaceSnapshot {
-        guard schemaVersion == 1, scratchpads.count <= 5_000,
+        guard schemaVersion == 1, hasValidResumeHistory, scratchpads.count <= 5_000,
               (projectDeletionDates?.count ?? 0) <= 5_000,
               projectDeletionDates?.allSatisfy({
                   WorkspaceStore.isValidProjectName($0.key) && $0.value.timeIntervalSinceReferenceDate.isFinite
@@ -245,6 +242,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
         // A restored library must not install global key bindings on this Mac.
         // Keep the shortcuts already chosen here through the additive merge.
         var result = current
+        try result.mergeResumeHistory(incoming)
         for (key, note) in incoming.scratchpads {
             guard let existing = current.scratchpads[key], !existing.text.isEmpty else {
                 result.scratchpads[key] = note
@@ -362,6 +360,9 @@ enum WorkspaceError: LocalizedError {
 final class WorkspaceStore: ObservableObject {
     /// A navigation choice for this session. Both presentations use the same archive.
     @Published var showsOrbitProjectBoard = true
+    /// Exact calendar dates are browsing state, like a project's date selection.
+    /// Keep them in session history instead of changing the workspace schema.
+    @Published private(set) var selectedDateRange: ProjectDateSelection?
 
     /// Keep parsed state and its exact stored representation together when a
     /// transaction must later prove that the same authored workspace remains.
@@ -402,7 +403,9 @@ final class WorkspaceStore: ObservableObject {
         }
     }
     @Published private(set) var error: String?
-    @Published private(set) var pendingScratchpads: [String: String] = [:]
+    /// The legacy draft format also stores plain text. Project it from the
+    /// editable document so both representations always describe the same edit.
+    var pendingScratchpads: [String: String] { pendingScratchpadNotes.mapValues(\.text) }
     @Published private(set) var pendingScratchpadNotes: [String: WorkspaceScratchpad] = [:] {
         didSet {
             if oldValue != pendingScratchpadNotes { noteSearchRevision &+= 1 }
@@ -460,14 +463,18 @@ final class WorkspaceStore: ObservableObject {
     func restoreNavigationScope(project: String?, presentation: NavigationWorkspacePresentation) throws {
         var next = projectScope(project, unfiledOnly: presentation.unfiledOnly)
         next.mode = presentation.mode; next.sourceApplication = presentation.source
-        next.dateFilter = presentation.dateFilter; next.originFilter = presentation.originFilter
+        next.dateFilter = presentation.selectedDateRange == nil ? presentation.dateFilter : .anytime
+        next.originFilter = presentation.originFilter
         next.snippetsOnly = presentation.snippetsOnly; next.explorerGrouping = presentation.grouping
         next.explorerQuery = String(presentation.query.prefix(2_000)); next.explorerShowsDailyFiles = presentation.dailyFiles
         var selections = next.projectSelections ?? [:]
         selections[WorkspaceSnapshot.projectKey(project)] = presentation.selectedID
         next.projectSelections = selections; next.selectedCaptureID = presentation.selectedID
-        guard next != snapshot else { return }
-        try save(next)
+        if next != snapshot { try save(next) }
+        if selectedDateRange != presentation.selectedDateRange { selectedDateRange = presentation.selectedDateRange }
+        if showsOrbitProjectBoard != presentation.showsOrbitProjectBoard {
+            showsOrbitProjectBoard = presentation.showsOrbitProjectBoard
+        }
     }
 
     private func projectScope(_ project: String?, unfiledOnly: Bool) -> WorkspaceSnapshot {
@@ -497,7 +504,32 @@ final class WorkspaceStore: ObservableObject {
     }
     var dateFilter: WorkspaceDateFilter {
         get { snapshot.dateFilter }
-        set { updatePreference { $0.dateFilter = newValue } }
+        set {
+            var next = snapshot
+            next.dateFilter = newValue
+            do {
+                if next != snapshot { try save(next) }
+                if selectedDateRange != nil { selectedDateRange = nil }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    var hasDateFilter: Bool { selectedDateRange != nil || dateFilter != .anytime }
+    var dateFilterTitle: String { selectedDateRange?.displayTitle ?? dateFilter.title }
+    var dateFilterKey: String { selectedDateRange?.cacheKey ?? dateFilter.rawValue }
+
+    /// Commit the preference before publishing the exact selection. If its
+    /// write fails, the existing date scope remains active and an error is shown.
+    func selectDates(_ selection: ProjectDateSelection) {
+        var next = snapshot
+        next.dateFilter = .anytime
+        do {
+            if next != snapshot { try save(next) }
+            if selectedDateRange != selection { selectedDateRange = selection }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func includesDate(_ day: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        selectedDateRange?.includes(day: day) ?? dateFilter.includes(day, now: now, calendar: calendar)
     }
     var originFilter: WorkspaceOriginFilter {
         get { snapshot.originFilter }
@@ -556,7 +588,7 @@ final class WorkspaceStore: ObservableObject {
             $0.deletedAt == $1.deletedAt ? $0.id.uuidString < $1.id.uuidString : $0.deletedAt > $1.deletedAt
         }
     }
-    var hasUnsavedChanges: Bool { !pendingScratchpads.isEmpty }
+    var hasUnsavedChanges: Bool { !pendingScratchpadNotes.isEmpty }
 
     func projectColorHex(for name: String?) -> String? {
         guard let name, Self.isValidProjectName(name) else { return nil }
@@ -640,10 +672,9 @@ final class WorkspaceStore: ObservableObject {
         guard current.text != note.text || current.richTextRTFD != note.richTextRTFD
                 || pendingScratchpadNotes[key] != nil || snapshot.scratchpads[key] == nil else { return }
         pendingScratchpadNotes[key] = note
-        pendingScratchpads[key] = note.text
-        scratchpadSaveTask?.cancel()
-        scratchpadSaveTask = nil
+        // A single-project save must not retire another project's queued autosave.
         guard scheduleSave else { return }
+        scratchpadSaveTask?.cancel()
         scratchpadSaveTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard !Task.isCancelled, let self else { return }
@@ -661,10 +692,14 @@ final class WorkspaceStore: ObservableObject {
         var next = snapshot
         next.scratchpads.merge(pending) { _, edited in edited }
         try save(next)
-        for (key, note) in pending where pendingScratchpadNotes[key] == note {
-            pendingScratchpadNotes.removeValue(forKey: key)
-            pendingScratchpads.removeValue(forKey: key)
-        }
+        pendingScratchpadNotes = pendingScratchpadNotes.filter { pending[$0.key] != $0.value }
+        cancelScratchpadSaveIfIdle()
+    }
+
+    private func cancelScratchpadSaveIfIdle() {
+        guard !hasUnsavedChanges else { return }
+        scratchpadSaveTask?.cancel()
+        scratchpadSaveTask = nil
     }
 
     nonisolated static func isValidScratchpadDraftKey(_ key: String) -> Bool {
@@ -678,10 +713,9 @@ final class WorkspaceStore: ObservableObject {
             let project = key == "inbox:" ? nil : String(key.dropFirst(8))
             guard canRecoverScratchpadDraft(project: project, editedAt: nil) else { continue }
             guard snapshot.scratchpads[key]?.text != text,
-                  pendingScratchpads[key] != text else { continue }
+                  pendingScratchpadNotes[key]?.text != text else { continue }
             pendingScratchpadNotes[key] = WorkspaceScratchpad(text: text, projectName: project,
                 updatedAt: snapshot.scratchpads[key]?.updatedAt ?? Date())
-            pendingScratchpads[key] = text
         }
         if hasUnsavedChanges {
             error = "Unsaved project notes were recovered. Your draft text is kept separately from saved notes."
@@ -695,7 +729,6 @@ final class WorkspaceStore: ObservableObject {
             guard snapshot.scratchpads[key]?.text != note.text
                     || snapshot.scratchpads[key]?.richTextRTFD != note.richTextRTFD else { continue }
             pendingScratchpadNotes[key] = note
-            pendingScratchpads[key] = note.text
         }
         if hasUnsavedChanges { error = "Unsaved project notes were recovered. Your draft is kept separately from saved notes." }
     }
@@ -708,10 +741,8 @@ final class WorkspaceStore: ObservableObject {
     func discardDraftForDeletedProject(_ project: String) {
         let key = WorkspaceSnapshot.projectKey(project)
         pendingScratchpadNotes.removeValue(forKey: key)
-        pendingScratchpads.removeValue(forKey: key)
+        cancelScratchpadSaveIfIdle()
         if !hasUnsavedChanges {
-            scratchpadSaveTask?.cancel()
-            scratchpadSaveTask = nil
             error = nil
         }
     }
@@ -736,7 +767,7 @@ final class WorkspaceStore: ObservableObject {
         next.scratchpads[key] = WorkspaceScratchpad(text: "", projectName: project, updatedAt: now)
         try save(next)
         pendingScratchpadNotes.removeValue(forKey: key)
-        pendingScratchpads.removeValue(forKey: key)
+        cancelScratchpadSaveIfIdle()
         return receipt
     }
 
@@ -757,7 +788,7 @@ final class WorkspaceStore: ObservableObject {
         next.deletedScratchpads = (next.deletedScratchpads ?? []).filter { $0.id != id }
         try save(next)
         pendingScratchpadNotes.removeValue(forKey: key)
-        pendingScratchpads.removeValue(forKey: key)
+        cancelScratchpadSaveIfIdle()
     }
 
     private func restorableDeletedScratchpad(id: UUID) throws -> WorkspaceDeletedScratchpad {
@@ -766,7 +797,7 @@ final class WorkspaceStore: ObservableObject {
         }
         let key = WorkspaceSnapshot.projectKey(receipt.note.projectName)
         guard (snapshot.scratchpads[key]?.text ?? "").isEmpty,
-              pendingScratchpads[key]?.isEmpty != false else {
+              pendingScratchpadNotes[key]?.text.isEmpty != false else {
             throw WorkspaceError.scratchpadRestoreConflict(receipt.note.projectName ?? "Unfiled")
         }
         return receipt
@@ -880,12 +911,16 @@ final class WorkspaceStore: ObservableObject {
         normalizedProjectColorHex(hex) != nil
     }
 
+    // Unicode character sets are immutable. Build the union once, not once
+    // per scalar for every project validation and visible card color lookup.
+    nonisolated private static let invalidProjectNameCharacters = CharacterSet.newlines.union(.controlCharacters)
+
     nonisolated private static func normalizedProjectName(_ value: String) -> String? {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
         guard !normalized.isEmpty, normalized.count <= 180,
               !normalized.unicodeScalars.contains(where: {
-                  CharacterSet.newlines.union(.controlCharacters).contains($0)
+                  invalidProjectNameCharacters.contains($0)
               }) else { return nil }
         return normalized
     }

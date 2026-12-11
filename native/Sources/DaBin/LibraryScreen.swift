@@ -10,7 +10,18 @@ struct LibraryScreen: View {
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinTutorialTargets) private var tutorialTargets
     @State private var targeted = false
+    @State private var reviewingRecap = false
     @State private var exportReview: [HandoffExportCandidate]?
+    @State private var datePickerPresented = false
+    @State private var showingAIChats = false
+    @AppStorage(LocalAssistancePreference.enabledKey) private var assistanceEnabled = false
+    @State private var recap: RecapSession?
+
+    private struct RecapSession: Identifiable {
+        let id = UUID()
+        let project: String
+        let sources: [LocalAssistanceSource]
+    }
 
     private struct ScrollContext: Equatable {
         let project: String?
@@ -29,12 +40,12 @@ struct LibraryScreen: View {
     }
     private var applications: [String] { Set(state.activeCaptures.compactMap(WorkspaceQuery.sourceName)).sorted() }
     private var hasMetadataFilters: Bool {
-        workspace.sourceApplication != nil || workspace.dateFilter != .anytime || workspace.originFilter != .all
+        workspace.sourceApplication != nil || workspace.hasDateFilter || workspace.originFilter != .all
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if workspaceStyle == .orbit {
+            if workspaceStyle.usesOrbitBehavior {
                 if tutorialTargets.contains(.projectModes) { modeStrip }
                 if workspace.mode != .scratchpad && (workspace.mode != .collection || workspace.showsOrbitProjectBoard || state.libraryProject == nil) {
                     orbitFilters
@@ -46,6 +57,20 @@ struct LibraryScreen: View {
                     .padding(.horizontal, 16).padding(.bottom, 8)
             }
             if workspace.mode == .scratchpad {
+                if workspaceStyle.usesOrbitBehavior {
+                    Button { state.openProjects() } label: {
+                        Label("Back to Projects", systemImage: "chevron.left")
+                            .daBinFont(12, weight: .semibold)
+                            .frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(accent)
+                    .disabled(state.isNavigationBlocked)
+                    .accessibilityIdentifier("project-notes-back-to-projects")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                }
                 if workspace.isNoteArchived(project: state.libraryProject) {
                     VStack(spacing: 12) {
                         EmptyMessage(symbol: "archivebox", title: "Notes archived", message: "Restore these notes to continue editing.")
@@ -53,18 +78,28 @@ struct LibraryScreen: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else { ScratchpadView(state: state, workspace: workspace) }
             } else if workspace.mode == .collection {
-                if workspaceStyle == .orbit && workspace.showsOrbitProjectBoard {
-                    OrbitProjectBoard(state: state)
-                } else if let project = state.libraryProject {
-                    ProjectWorkspaceView(state: state, project: project, showsSearchEntry: false).id(project)
-                } else {
-                    ExplorerScreen(state: state, showsSearchEntry: false)
+                if let project = state.libraryProject, !state.isTutorialPresented,
+                   !workspace.isProjectArchived(project), state.projectPresentation[project]?.resumeBatch == nil || workspace.showsOrbitProjectBoard {
+                    ProjectResumeStrip(state: state, project: project).id(project)
                 }
+                Group {
+                    if workspaceStyle.usesOrbitBehavior && workspace.showsOrbitProjectBoard {
+                        OrbitProjectBoard(state: state)
+                    } else if let project = state.libraryProject {
+                        ProjectWorkspaceView(state: state, project: project, showsSearchEntry: false).id(project)
+                    } else {
+                        ExplorerScreen(state: state, showsSearchEntry: false)
+                    }
+                }
+                .overlay(alignment: .trailing) { if !showingAIChats { recapReader } }
             } else {
+                // Shelf and clipboard share one membership snapshot across
+                // their toolbar, cards, selection scope and inspector.
+                let shown = items
                 ProjectBrowserSplit { expanded in
-                    itemList(showsInspector: expanded)
+                    itemList(shown, showsInspector: expanded)
                 } inspector: { height in
-                    if let selected = items.first(where: { $0.id == workspace.selectedCaptureID }) {
+                    if let selected = shown.first(where: { $0.id == workspace.selectedCaptureID }) {
                         ExplorerInspector(state: state, workspace: workspace, capture: selected, height: height, showsProjectDetails: true)
                     } else {
                         ProjectPreviewPlaceholder()
@@ -72,32 +107,85 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .onChange(of: state.libraryProject) { _, _ in recap = nil }
+        .onChange(of: workspace.mode) { _, _ in recap = nil }
+        .onChange(of: workspace.selectedCaptureID) { _, _ in recap = nil }
+        .onChange(of: workspace.snapshot.archivedProjects) { _, _ in
+            if let project = recap?.project, workspace.isProjectArchived(project) { recap = nil }
+        }
+        .onChange(of: assistanceEnabled) { _, enabled in if !enabled { recap = nil } }
+        .environment(\.openAIProjectChats, { recap = nil; showingAIChats = true })
+        .disabled(showingAIChats)
+        .allowsHitTesting(!showingAIChats)
+        .accessibilityHidden(showingAIChats)
+        .overlay {
+            if showingAIChats {
+                AIProjectChatsView(state: state, project: state.libraryProject,
+                    close: { showingAIChats = false })
+                    .id(state.libraryProject)
+                    .background(Palette.background)
+                    .disabled(recap != nil)
+                    .allowsHitTesting(recap == nil)
+                    .accessibilityHidden(recap != nil)
+                    .overlay(alignment: .trailing) { recapReader }
+            }
+        }
+        .environment(\.projectRecapCommand, recapCommand)
         .sheet(isPresented: Binding(get: { exportReview != nil }, set: { if !$0 { exportReview = nil } })) {
             if let exportReview {
-                HandoffExportReview(state: state, title: "Shelf handoff",
-                    scope: "Shown Shelf items · current filters applied", candidates: exportReview,
+                HandoffExportReview(state: state, title: reviewingRecap ? "Project handoff" : "Shelf handoff",
+                    scope: reviewingRecap ? "Project recap sources" : "Shown Shelf items · current filters applied", candidates: exportReview,
                     close: { self.exportReview = nil })
             }
         }
     }
 
+    private var recapCommand: ProjectRecapCommand? {
+        guard assistanceEnabled, !state.isTutorialPresented, let project = state.libraryProject,
+              !workspace.isProjectArchived(project) else { return nil }
+        return ProjectRecapCommand(open: {
+            guard state.libraryProject == project, !state.isNavigationBlocked else { return }
+            recap = RecapSession(project: project, sources: ProjectAssistanceContext.sources(in: state, project: project))
+        }, isPresented: recap?.project == project, isDisabled: state.isNavigationBlocked)
+    }
+
+    @ViewBuilder private var recapReader: some View {
+        if assistanceEnabled, let session = recap, session.project == state.libraryProject,
+           !workspace.isProjectArchived(session.project) {
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    if ProjectBrowserLayout.showsInspector(at: geometry.size.width) { Divider() }
+                    ProjectAssistanceReader(state: state, project: session.project, sources: session.sources,
+                        close: { recap = nil },
+                        reviewHandoff: { items in
+                            recap = nil
+                            reviewingRecap = true
+                            exportReview = items.map { HandoffExportCandidate(capture: $0, store: state.store) }
+                        })
+                        .id(session.id)
+                }
+                .frame(width: ProjectBrowserLayout.readerWidth(at: geometry.size.width))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             modeStrip
             if workspace.mode != .scratchpad {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 4) {
                         CaptureFilterStrip(selection: $state.filter, spacing: 2)
-                        Spacer(minLength: 0)
-                        metadataFilterControls
+                        projectToolbarActions
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        CaptureFilterStrip(selection: $state.filter, spacing: 2)
-                        HStack(spacing: 4) { metadataFilterControls; Spacer(minLength: 0) }
+                    HStack(spacing: 4) {
+                        typeFilterMenu
+                        projectToolbarActions
                     }
                 }
             }
-        }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+        }.padding(.horizontal, 12).padding(.vertical, 3)
     }
 
     private var modeStrip: some View {
@@ -129,46 +217,48 @@ struct LibraryScreen: View {
 
     private var orbitFilters: some View {
         HStack(spacing: 6) {
-            DaBinMenu(.filters) {
-                ForEach(CaptureFilter.allCases) { filter in
-                    DaBinMenuAction(filter.title, systemImage: state.filter == filter ? "checkmark" : filter.buddySymbol) {
-                        state.filter = filter
-                    }
-                }
-            } label: { Label(state.filter == .all ? "All types" : state.filter.title, systemImage: "line.3.horizontal.decrease") }
-                .accessibilityLabel("Filter project cards by type")
-            Spacer(minLength: 0)
-            metadataFilterControls
+            typeFilterMenu
+            projectToolbarActions
         }
-        .font(.system(size: 11, weight: .medium))
         .padding(.horizontal, 12).padding(.vertical, 2)
     }
 
-    private var metadataFilterControls: some View {
-        HStack(spacing: 4) {
-            filtersMenu.labelStyle(.iconOnly).menuIndicator(.hidden)
-                .frame(width: 32, height: 32)
-                .background(hasMetadataFilters ? accent.opacity(0.13) : .clear, in: Circle())
-                .buddyHelp("Filter by date, source or capture origin")
-            if workspace.mode == .clipboard {
-                BuddyIconButton(symbol: workspace.snippetsOnly ? "text.badge.star" : "clock.arrow.circlepath",
-                    title: workspace.snippetsOnly ? "Show recent clipboard items" : "Show named snippets",
-                    isActive: workspace.snippetsOnly) { workspace.snippetsOnly.toggle() }
-                    .accessibilityIdentifier("workspace-snippets-toggle")
+    private var typeFilterMenu: some View {
+        DaBinMenu(.filters) {
+            ForEach(CaptureFilter.allCases) { filter in
+                DaBinMenuAction(filter.title, systemImage: state.filter == filter ? "checkmark" : filter.buddySymbol) {
+                    state.filter = filter
+                }
             }
-            ProjectFolderButton(state: state, project: state.libraryProject)
-        }.fixedSize(horizontal: true, vertical: false)
+        } label: { Label(state.filter == .all ? "All types" : state.filter.title, systemImage: "line.3.horizontal.decrease") }
+            .daBinActionMenuStyle(compact: true, selected: state.filter != .all, toolbar: true)
+            .accessibilityLabel("Filter project cards by type").accessibilityValue(state.filter.title)
+            .accessibilityIdentifier("workspace-type-filter")
+    }
+
+    @ViewBuilder private var projectToolbarActions: some View {
+        filtersMenu.labelStyle(.iconOnly).menuIndicator(.hidden)
+            .daBinActionMenuStyle(iconOnly: true, compact: true, selected: hasMetadataFilters, toolbar: true)
+            .buddyHelp("Filter by date, source or capture origin")
+        if workspace.mode == .clipboard {
+            Button { workspace.snippetsOnly.toggle() } label: {
+                Image(systemName: workspace.snippetsOnly ? "text.badge.star" : "clock.arrow.circlepath")
+            }
+                .buttonStyle(DaBinActionButtonStyle(selected: workspace.snippetsOnly, iconOnly: true, compact: true, toolbar: true))
+                .accessibilityLabel(workspace.snippetsOnly ? "Show recent clipboard items" : "Show named snippets")
+                .buddyHelp(workspace.snippetsOnly ? "Show recent clipboard items" : "Show named snippets")
+                .accessibilityIdentifier("workspace-snippets-toggle")
+        }
+        Spacer(minLength: 0)
+        ProjectConversationControls(allowsRecap: workspace.mode == .collection)
+        ProjectFolderButton(state: state, project: state.libraryProject, toolbar: true)
     }
 
     private var filtersMenu: some View {
         DaBinMenu(.filters) {
-            DaBinMenu(.date) {
-                ForEach(WorkspaceDateFilter.allCases) { value in
-                    DaBinMenuAction { workspace.dateFilter = value } label: {
-                        Label(value.title, systemImage: workspace.dateFilter == value ? "checkmark" : "calendar")
-                    }
-                }
-            } label: { Label("Date: \(workspace.dateFilter.title)", systemImage: "calendar") }
+            DaBinMenuAction { datePickerPresented = true } label: {
+                Label("Date: \(workspace.dateFilterTitle)", systemImage: "calendar")
+            }.accessibilityIdentifier("workspace-date-filter")
             DaBinMenu(.source) {
                 DaBinMenuAction("All applications", systemImage: "square.grid.2x2") { workspace.sourceApplication = nil }
                 ForEach(applications, id: \.self) { application in
@@ -190,24 +280,34 @@ struct LibraryScreen: View {
             }
         } label: {
             Label(hasMetadataFilters ? "Filtered" : "Date & source", systemImage: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
         }.menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel("Filter by date, source application or capture origin")
             .accessibilityIdentifier("workspace-extra-filters")
+            .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom) {
+                WorkspaceCalendarPicker(selection: workspace.selectedDateRange, dateFilter: workspace.dateFilter,
+                    activityDays: Set(state.activeCaptures.map(\.captureDay)),
+                    onSelect: { workspace.selectDates($0) },
+                    onClear: { workspace.dateFilter = .anytime },
+                    onPreset: { workspace.dateFilter = $0 },
+                    dismiss: { datePickerPresented = false })
+                    .environment(\.daBinAccent, accent)
+                    .accessibilityLabel("Saved date")
+                    .hoverTooltips()
+            }
     }
 
-    private var shelfToolbar: some View {
+    private func shelfToolbar(itemCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(shelfCapture.isBusy ? "Saving your items…" : "Drop items here to save them on the shelf.")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button { exportShelf() } label: { Label("Handoff & export", systemImage: "arrow.down.to.line") }
+                Button { exportShelf() } label: { Label("Handoff", systemImage: "arrow.down.to.line") }
                     .font(.system(size: 12)).fixedSize()
-                    .disabled(items.isEmpty || exportReview != nil)
+                    .disabled(itemCount == 0 || exportReview != nil)
                     .accessibilityLabel("Review and export shown Shelf items")
                     .accessibilityIdentifier("workspace-export-shelf")
-                    .buddyHelp("Review the \(items.count) shown Shelf items before copying or exporting")
+                    .buddyHelp("Review the \(itemCount) shown Shelf items before copying or exporting")
             }.disabled(shelfCapture.isBusy)
         }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12)
             .background {
@@ -221,15 +321,15 @@ struct LibraryScreen: View {
             .accessibilityLabel("Collection shelf. Drop items here.")
     }
 
-    private func itemList(showsInspector: Bool) -> some View {
-        CaptionSelectionScope(state: state, captures: items,
+    private func itemList(_ shown: [Capture], showsInspector: Bool) -> some View {
+        CaptionSelectionScope(state: state, captures: shown,
             contextID: "workspace-" + workspace.mode.rawValue + "-" + (state.libraryProject ?? "all"),
             showsSelectionOverview: false) {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    if workspace.mode == .shelf { shelfToolbar }
-                    if items.isEmpty {
+                    if workspace.mode == .shelf { shelfToolbar(itemCount: shown.count) }
+                    if shown.isEmpty {
                         VStack(spacing: 8) {
                             EmptyMessage(symbol: workspace.mode.symbol, title: emptyTitle, message: emptyMessage)
                             if hasMetadataFilters || state.filter != .all {
@@ -239,7 +339,7 @@ struct LibraryScreen: View {
                         }.padding(.bottom, 14)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12, alignment: .top)], alignment: .leading, spacing: 10) {
-                            ForEach(items) { capture in
+                            ForEach(shown) { capture in
                                 WorkspaceItemCard(state: state, workspace: workspace, capture: capture,
                                                   showsInspector: showsInspector).id(capture.id)
                             }
@@ -251,7 +351,7 @@ struct LibraryScreen: View {
                 // the user back to the selected card while they browse elsewhere.
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                if let selected = workspace.selectedCaptureID, items.contains(where: { $0.id == selected }) {
+                if let selected = workspace.selectedCaptureID, self.items.contains(where: { $0.id == selected }) {
                     proxy.scrollTo(selected, anchor: .center)
                 } else {
                     proxy.scrollTo("workspace-list-top", anchor: .top)
@@ -285,6 +385,7 @@ struct LibraryScreen: View {
     private func exportShelf() {
         let shown = items
         guard !shown.isEmpty else { return }
+        reviewingRecap = false
         exportReview = shown.map { HandoffExportCandidate(capture: $0, store: state.store) }
     }
 }
@@ -293,11 +394,17 @@ struct LibraryScreen: View {
 @MainActor struct ProjectFolderButton: View {
     let state: AppState
     let project: String?
+    var toolbar = false
 
     var body: some View {
-        BuddyIconButton(symbol: "folder", title: "Open folder") {
+        Button {
             state.showProjectFiles(for: project, unfiledOnly: state.workspace.explorerUnfiledOnly)
+        } label: {
+            Image(systemName: "folder")
         }
+        .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true, toolbar: toolbar))
+        .accessibilityLabel("Open folder")
+        .buddyHelp("Open folder")
         .accessibilityIdentifier("project-open-folder")
         .accessibilityHint(project.map { "Open the Finder folder for " + $0 } ??
             (state.workspace.explorerUnfiledOnly ? "Open the Unfiled folder in Finder" : "Open the DaBin archive in Finder"))

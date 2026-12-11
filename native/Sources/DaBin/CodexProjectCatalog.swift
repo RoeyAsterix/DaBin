@@ -87,7 +87,17 @@ struct CodexProjectCatalog: Sendable {
     }
 
     static func discover(in directory: URL, headers: CodexCatalogHeaders) async throws -> Self {
-        let records = try await headers.load(in: directory)
+        try await discover(in: directory, headers: headers, modifiedSince: nil, limit: nil)
+    }
+
+    static func recent(in directory: URL, headers: CodexCatalogHeaders, now: Date = Date()) async throws -> Self {
+        try await discover(in: directory, headers: headers,
+                           modifiedSince: now.addingTimeInterval(-30 * 86_400), limit: 400)
+    }
+
+    private static func discover(in directory: URL, headers: CodexCatalogHeaders,
+                                 modifiedSince: Date?, limit: Int?) async throws -> Self {
+        let records = try await headers.load(in: directory, modifiedSince: modifiedSince, limit: limit)
         var grouped: [String: [String: Chat]] = [:]
         var rollouts: [Rollout] = []
         var unreadable = 0
@@ -142,10 +152,17 @@ actor CodexCatalogHeaders {
         self.read = read
     }
 
-    func load(in directory: URL) async throws -> [(CodexSessionFolder.Entry, Header)] {
+    func load(in directory: URL, modifiedSince: Date? = nil, limit: Int? = nil) async throws -> [(CodexSessionFolder.Entry, Header)] {
         let request = UUID()
         latestRequest = request
-        let entries = try CodexSessionFolder.entries(in: directory, since: nil)
+        let found = try CodexSessionFolder.entries(in: directory, since: modifiedSince)
+        let entries = limit.map { limit in
+            Array(found.sorted {
+                if $0.modifiedSeconds != $1.modifiedSeconds { return $0.modifiedSeconds > $1.modifiedSeconds }
+                if $0.modifiedNanoseconds != $1.modifiedNanoseconds { return $0.modifiedNanoseconds > $1.modifiedNanoseconds }
+                return $0.relativePath < $1.relativePath
+            }.prefix(limit))
+        } ?? found
         let location = directory.standardizedFileURL.path
         var records: [Entry: Header] = [:]
         var changed: [Entry] = []
@@ -196,8 +213,8 @@ actor CodexCatalogHeaders {
     }
 }
 
-/// The project board groups by workspace, thread and file path. For a single chat, keep only
-/// each file's type and distinct revision dates, so a range can match any saved version of that path.
+/// Retain completed exchange dates independently of delivered files, including discussion-only
+/// turns. A file keeps its type and revision dates so a range can match any saved version.
 struct CodexChatInventory: Codable, Sendable {
     struct File: Codable, Sendable {
         let type: AIWorkFileType
@@ -218,7 +235,21 @@ struct CodexChatInventory: Codable, Sendable {
         }
     }
 
+    struct ExchangeCounts {
+        let total: Int
+        let matching: Int
+    }
+
     let files: [File]
+    let exchangeDates: [Date]
+
+    /// The receipt reader admits only completed, scoped exchanges with a source date.
+    /// File modification times, unfinished turns and undated records cannot establish a match.
+    func exchangeCounts(since: Date?, until: Date? = nil) -> ExchangeCounts {
+        let window = CodexImportWindow(since: since, until: until)
+        return ExchangeCounts(total: exchangeDates.count,
+                              matching: exchangeDates.reduce(0) { $0 + (window.contains($1) ? 1 : 0) })
+    }
 
     func counts(since: Date?, until: Date? = nil, types: Set<AIWorkFileType>?) -> Counts {
         var dated = 0
@@ -232,6 +263,7 @@ struct CodexChatInventory: Codable, Sendable {
     }
 
     private struct Record: Codable {
+        let schemaVersion: Int
         let fingerprint: String
         let inventory: CodexChatInventory
     }
@@ -239,7 +271,7 @@ struct CodexChatInventory: Codable, Sendable {
     static var cacheDirectory: URL? {
         guard Bundle.main.bundleIdentifier == "com.dabin.mac" else { return nil }
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("DaBin/CodexDeliverables-v3", isDirectory: true)
+            .appendingPathComponent("DaBin/CodexDeliverables-v4", isDirectory: true)
     }
 
     static func read(thread: String, workspace: String, in root: URL, entries: [CodexSessionFolder.Entry],
@@ -258,14 +290,26 @@ struct CodexChatInventory: Codable, Sendable {
             return (directory.appendingPathComponent(key), fingerprint)
         }
         if let cached, let bytes = try? LocalMetadataReader.read(cached.url, maximumBytes: 8 * 1024 * 1024),
-           let record = try? JSONDecoder().decode(Record.self, from: bytes), record.fingerprint == cached.fingerprint {
+           let record = try? JSONDecoder().decode(Record.self, from: bytes), record.schemaVersion == 4,
+           record.fingerprint == cached.fingerprint {
             return record.inventory
         }
 
         var datesByPath: [String: Set<Date>] = [:]
+        var datesByTurn: [String: Date] = [:]
         for entry in entries {
             try await CodexSessionFolder.read(entry, in: root, workspace: workspace, since: nil,
                                              threadIDs: [thread], allowRelocated: true) { receipt in
+                if let previous = datesByTurn[receipt.turnID] {
+                    guard previous == receipt.occurredAt else {
+                        throw CaptureStoreError.invalidOriginal("Two local copies of this chat disagree about an exchange date.")
+                    }
+                } else {
+                    guard datesByTurn.count < 100_000 else {
+                        throw CaptureStoreError.invalidOriginal("This chat has too many exchanges to preview its import dates.")
+                    }
+                    datesByTurn[receipt.turnID] = receipt.occurredAt
+                }
                 for output in receipt.deliverableOutputs {
                     datesByPath[output.path, default: []].insert(receipt.occurredAt)
                 }
@@ -275,8 +319,8 @@ struct CodexChatInventory: Codable, Sendable {
         for entry in entries { try CodexSessionFolder.verifyMembershipEntry(entry, in: root) }
         let result = Self(files: datesByPath.map { path, dates in
             File(type: AIWorkFileType.type(for: path), dates: dates.sorted())
-        })
-        if let cached, let data = try? JSONEncoder().encode(Record(fingerprint: cached.fingerprint, inventory: result)) {
+        }, exchangeDates: datesByTurn.values.sorted())
+        if let cached, let data = try? JSONEncoder().encode(Record(schemaVersion: 4, fingerprint: cached.fingerprint, inventory: result)) {
             try? data.write(to: cached.url, options: .atomic)
         }
         return result

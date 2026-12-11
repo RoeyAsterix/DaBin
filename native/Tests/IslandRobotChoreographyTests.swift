@@ -220,12 +220,16 @@ private struct IslandRobotChoreographyTests {
                            "\(perch) local hit testing agrees with screen hit testing")
             }
         }
-        for (left, right) in [(QuietOrbitPerch.upperLeft, QuietOrbitPerch.upperRight),
-                              (.left, .right), (.lowerLeft, .lowerRight)] {
+        // Recorded logical-point spans on this 132-point housing before the
+        // wider reaction. Check the requested reach independently of offsets.
+        for (left, right, previousSpan) in [(QuietOrbitPerch.upperLeft, QuietOrbitPerch.upperRight, CGFloat(33)),
+                                            (.left, .right, 22), (.lowerLeft, .lowerRight, 11)] {
             let first = layout.visibleRobotFrame(for: left)
             let second = layout.visibleRobotFrame(for: right)
             try expect(near(first.midX + second.midX, camera.midX * 2) && near(first.midY, second.midY),
                        "Mirrored approach reactions remain symmetric beneath the housing")
+            try expect(near(second.midX - first.midX, previousSpan * 1.25),
+                       "Each mirrored island reaction reaches 25 percent farther without changing the housing")
             try expect(left.isMirrored && !right.isMirrored, "Only the left artwork flips its connected arms")
         }
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
@@ -265,12 +269,15 @@ private struct IslandRobotChoreographyTests {
                        "An auto-hidden or \(menuHeight)-point menu bar excludes the entire native window")
             let route = QuietOrbitEdgeRoute(layout: safe)
             let last = route.distance(for: .upperRight)
+            let footprint = safe.visibleRobotFrame(for: .bottom).size
             for step in 0...48 {
                 let pose = route.pose(at: last * CGFloat(step) / 48)
                 try expect(pose.artwork.maxY < menuBottom
+                           && pose.artwork.minX >= camera.minX && pose.artwork.maxX <= camera.maxX
+                           && pose.artwork.size == footprint
                            && safe.interactionRegions(for: pose.artwork, local: false)
                                .allSatisfy { $0.intersection(strip).isEmpty },
-                           "Every interpolated reaction and its target stay clear of the whole menu bar")
+                           "The wider route preserves robot size beneath the housing and keeps every target clear of the menu bar")
             }
         }
 

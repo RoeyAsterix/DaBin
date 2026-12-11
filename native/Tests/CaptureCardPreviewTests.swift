@@ -29,6 +29,7 @@ private struct CardPreviewMeasuredSize: PreferenceKey {
         let root = files.temporaryDirectory.appendingPathComponent("DaBinCardPreview-\(UUID())")
         defer { try? files.removeItem(at: root) }
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try await googleWorkspaceFiles()
         let sourceBytes = try png()
         let capture = try await store.importData(sourceBytes, filename: "Synthetic screenshot.png")
         let cache = CapturePreviewImageCache()
@@ -118,6 +119,7 @@ private struct CardPreviewMeasuredSize: PreferenceKey {
         let legacyFrame = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: store, capture: legacy))
         try expect(hasPaintedPixels(legacyFrame?.image) && legacy.kind == .file,
                    "An older generic file card can preview its preserved image without reclassification")
+        try await htmlFileCards(store: store, root: root, thumbnail: sourceBytes, image: original, pdf: document)
 
 
         let task = Capture(kind: .task, originalText: "Send a concise update", title: "Send a concise update")
@@ -252,8 +254,12 @@ private struct CardPreviewMeasuredSize: PreferenceKey {
     /// Measure the real layout's inner bounds, not the fixed-width fixture
     /// wrapper. No window, activation, source file or image decoder is needed.
     private static func measured(_ layout: CaptureCardMediaLayout, width: CGFloat) async throws -> CGSize {
+        try await measuredContent(layout { Color.clear }, width: width)
+    }
+
+    private static func measuredContent<Content: View>(_ view: Content, width: CGFloat) async throws -> CGSize {
         let probe = CardPreviewSizeProbe()
-        let content = layout { Color.clear }
+        let content = view
             .background(GeometryReader { geometry in
                 Color.clear.preference(key: CardPreviewMeasuredSize.self, value: geometry.size)
             })
@@ -276,30 +282,190 @@ private struct CardPreviewMeasuredSize: PreferenceKey {
         return size
     }
 
-    private static func lobbyMediaSizing() async throws {
-        for width: CGFloat in [320, 400, 1_024] {
-            let baseline = try await measured(CaptureCardMediaLayout(compact: true, previewFocused: true), width: width)
-            try expect(abs(baseline.width - width) < 0.5 && (150...230).contains(baseline.height),
-                       "Lobby media uses the full compact/expanded width inside a 150–230 point preview slot")
-            for decodedAspect: CGFloat in [0.5, 0.75, 1.5, 2.5] {
-                let loaded = try await measured(CaptureCardMediaLayout(compact: true,
-                    bubbleAspect: decodedAspect, previewFocused: true), width: width)
-                try expect(abs(loaded.width - baseline.width) < 0.5 && abs(loaded.height - baseline.height) < 0.5,
-                           "A late portrait, PDF, landscape or panoramic thumbnail cannot move the lobby's reading position")
-            }
-            for factor: CGFloat in [0.75, 1.5, 2, 100, .infinity, .nan] {
-                let zoomed = try await measured(CaptureCardMediaLayout(compact: true, factor: factor,
-                    bubbleAspect: 0.75, previewFocused: true), width: width)
-                try expect(abs(zoomed.width - width) < 0.5 && (150...265).contains(zoomed.height),
-                           "Lobby zoom retains full width and a bounded media surface, including invalid scale input")
+    private static func htmlFileCards(store: CaptureStore, root: URL, thumbnail: Data,
+                                      image: DecodedCapturePreview?, pdf: Capture) async throws {
+        let source = Data("<!doctype html><html><body><h1>Saved client page</h1><script>/* local fixture */</script></body></html>".utf8)
+        let capture = try await store.importData(source, filename: "Client page.HTML")
+        capture.thumbnailRelativePath = "Previews/\(capture.id.uuidString)/thumbnail.png"
+        let thumbnailURL = root.appendingPathComponent(capture.thumbnailRelativePath!)
+        try FileManager.default.createDirectory(at: thumbnailURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try thumbnail.write(to: thumbnailURL)
+        capture.indexedText = String(decoding: source, as: UTF8.self)
+        try expect(CaptureCardPreviewPolicy.usesCompactFileFallback(capture)
+            && !CaptureCardPreviewPolicy.canPreviewOriginal(capture)
+            && CaptureCardPreviewPolicy.requests(store: store, capture: capture).isEmpty,
+            "HTML ignores even a valid legacy thumbnail and never requests a blank Quick Look card")
+        try expect(CaptureCardPreviewPolicy.fallbackFilename(capture) == "Client page.HTML",
+            "The webpage fallback retains its exact saved filename")
+        for width: CGFloat in [170, 320, 600] {
+            let size = try await measuredContent(CaptureCardThumbnail(store: store, capture: capture), width: width)
+            try expect(abs(size.width - width) < 0.5 && size.height < 115,
+                "An actual HTML card lays out as compact file details at narrow, standard and expanded widths")
+        }
+        for slot in [CGSize(width: 34, height: 36), CGSize(width: 88, height: 72)] {
+            let size = try await measuredContent(CaptureCardThumbnail(store: store, capture: capture,
+                compactFallback: true).frame(height: slot.height), width: slot.width)
+            try expect(abs(size.width - slot.width) < 0.5 && abs(size.height - slot.height) < 0.5,
+                "Condensed task/archive rows keep the HTML symbol inside their tiny thumbnail slot")
+        }
+        let task = Capture(kind: .task, originalText: "Review saved work", title: "Review saved work")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: task, attachments: [capture, pdf]) === pdf,
+            "A stale HTML thumbnail cannot displace a task's real PDF attachment preview")
+        try expect(!AIWorkCardPreviewContent(rendered: nil, loading: true, allowsMediaPreview: false).usesMediaHeight,
+            "HTML verification begins with compact file details instead of a tall loading canvas")
+        if let image {
+            let content = AIWorkCardPreviewContent(rendered: .image(image, pages: 1), loading: false,
+                                                  allowsMediaPreview: false)
+            if case .fallback = content {
+                try expect(!content.usesMediaHeight, "An old HTML image result cannot restore a blank AI-file preview")
+            } else {
+                try expect(false, "HTML must reject a previously rendered bitmap")
             }
         }
+        let hasThumbnail = !CaptureCardPreviewPolicy.requests(store: store, capture: capture).isEmpty
+        try expect(CollectionPreviewLayout.previewHeight(compact: false, zoom: WorkspaceZoomLayout(factor: 1), count: 1,
+                                                          hasThumbnail: hasThumbnail) <= 96,
+            "An HTML-only collection reserves compact filename space instead of a media hero")
+        let storedURL = root.appendingPathComponent(capture.attachmentRelativePath!)
+        let storedBytes = try Data(contentsOf: storedURL)
+        try expect(storedBytes == source,
+            "Compact HTML presentation never changes the retained webpage bytes")
+    }
+
+    private static func googleWorkspaceFiles() async throws {
+        let google = "https://docs.google.com/"
+        let doc = google + "document/d/Brand_file_"
+        let sheet = google + "spreadsheets/d/Q2/edit?range=*FY_26*#range=Q*2_R1_"
+        let slides = google + "presentation/d/Pitch/edit?resourcekey=0-B_#slide=id.p8_"
+        let ordinary = "https://example.org/guide"
+        let chatCases: [(text: String, expected: [String])] = [
+            (doc, [doc]),
+            ("[Budget](https://docs.google.com/spreadsheets/d/Book/edit?a=1&amp;range=A(B))",
+             ["https://docs.google.com/spreadsheets/d/Book/edit?a=1&range=A(B)"]),
+            (#"[Budget](https://docs.google.com/spreadsheets/d/Book/edit?range=Q\_2)"#,
+             ["https://docs.google.com/spreadsheets/d/Book/edit?range=Q_2"]),
+            ("<https://docs.google.com/document/d/Brief/edit?k=A&amp;n=B>",
+             ["https://docs.google.com/document/d/Brief/edit?k=A&n=B"]),
+            (sheet + ", then " + slides, [sheet, slides]),
+            ("[Guide](" + ordinary + ") and “" + sheet + "”.", [sheet]),
+            ("**" + sheet + "** and `" + doc + "`", [sheet]),
+            ("[" + sheet + "](" + ordinary + ") and [" + doc + "](" + slides + ")", [slides]),
+            ("[" + sheet + "](" + sheet + ")_ and " + sheet, [sheet]),
+            ("[not a file](https://docs.google.com/document/d/invalid.1)", []),
+            ("https://docs.google.com.example.org/document/d/decoy/edit", []),
+        ]
+        for (text, expected) in chatCases {
+            try expect(GoogleWorkspaceChatFile.files(in: text).map(\.url.absoluteString) == expected,
+                       "Chat retains the exact file destination from the source Markdown: " + text)
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinGoogleFileQA-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let examples: [(path: String, name: String, ext: String)] = [
+            ("document/d/brand-brief/edit?tab=t.7#heading=h.demo", "Google Docs", "gdoc"),
+            ("spreadsheets/d/estimate/edit?resourcekey=0-a%2Bb#gid=741", "Google Sheets", "gsheet"),
+            ("presentation/d/pitch/edit?slide=id.p8#slide=id.p8", "Google Slides", "gslides")
+        ]
+        for example in examples {
+            let literal = "https://docs.google.com/" + example.path
+            let url = URL(string: literal)!
+            let savedLink = try store.capture(text: literal)[0]
+            guard let direct = GoogleWorkspaceFile(url: url), let link = GoogleWorkspaceFile(capture: savedLink) else {
+                throw NSError(domain: "CaptureCardPreviewTests", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Unrecognized \(example.name) capture"])
+            }
+            let linkTarget = await link.destination(store: store, capture: savedLink)
+            try expect(direct.product.displayName == example.name && link.product.displayName == example.name,
+                       "A real captured link and its URL identify \(example.name)")
+            try expect(linkTarget?.absoluteString == literal && direct.url?.absoluteString == literal,
+                       "Opening preserves the exact query, percent escapes and fragment")
+            let bytes = try JSONSerialization.data(withJSONObject: ["url": literal, "doc_id": "unrelated-id"])
+            let shortcut = try await store.importData(bytes, filename: "Client work." + example.ext)
+            guard let file = GoogleWorkspaceFile(capture: shortcut) else {
+                throw NSError(domain: "CaptureCardPreviewTests", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "Unrecognized .\(example.ext) copy"])
+            }
+            let shortcutTarget = await file.destination(store: store, capture: shortcut)
+            try expect(file.product.displayName == example.name && shortcutTarget?.absoluteString == literal,
+                       "The owned .\(example.ext) reads its explicit destination")
+            let preservedBytes = try store.managedURL(for: shortcut).map { try Data(contentsOf: $0) }
+            try expect(preservedBytes == bytes && savedLink.originalURL == literal,
+                       "Presentation and resolution preserve the source capture and shortcut bytes")
+        }
+        for value in [
+            "http://docs.google.com/document/d/plain-http/edit",
+            "https://docs.google.com.example.org/document/d/decoy/edit",
+            "https://docs.google.com@example.org/spreadsheets/d/decoy/edit",
+            "https://user@docs.google.com/document/d/private/edit",
+            "https://example.org/presentation/d/foreign/edit",
+            "https://docs.google.com/forms/d/nope/edit",
+            "https://docs.google.com/document/d/",
+            "https://drive.google.com/open?id=untyped",
+            "file:///document/d/thirdparty/edit"
+        ] {
+            try expect(GoogleWorkspaceFile(url: URL(string: value)!) == nil,
+                       "An unrelated or ambiguous destination stays an ordinary link: \(value)")
+        }
+        let tenantURL = URL(string: "https://docs.google.com/a/studio.example/spreadsheets/u/0/d/test-sheet/edit#gid=14")!
+        let publishedURL = URL(string: "https://docs.google.com/presentation/d/e/published-deck/pub?start=false")!
+        try expect(GoogleWorkspaceFile(url: tenantURL)?.product == .sheets
+                   && GoogleWorkspaceFile(url: publishedURL)?.product == .slides,
+                   "Account-scoped and published files retain their Google product")
+        let driveURL = "https://drive.google.com/open?id=typed-shortcut&resourcekey=0-key"
+        let driveBytes = try JSONSerialization.data(withJSONObject: ["url": driveURL])
+        let driveShortcut = try await store.importData(driveBytes, filename: "Budget.gsheet")
+        let driveFile = GoogleWorkspaceFile(capture: driveShortcut)
+        let driveTarget = await driveFile?.destination(store: store, capture: driveShortcut)
+        try expect(driveFile?.product == .sheets && driveTarget?.absoluteString == driveURL,
+                   "Only the typed shortcut supplies a product for a Drive file link")
+        let invalidCopies = [
+            Data(#"{"doc_id":"unverified"}"#.utf8),
+            Data(#"{"url":"https://example.org/document/d/decoy/edit"}"#.utf8),
+            Data(#"{"url":"https://docs.google.com/presentation/d/wrong-product/edit"}"#.utf8),
+            Data("broken JSON".utf8)
+        ]
+        for bytes in invalidCopies {
+            let shortcut = try await store.importData(bytes, filename: "Unresolved.gdoc")
+            guard let file = GoogleWorkspaceFile(capture: shortcut) else {
+                throw NSError(domain: "CaptureCardPreviewTests", code: 4,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing offline product identity"])
+            }
+            let destination = await file.destination(store: store, capture: shortcut)
+            try expect(file.product.displayName == "Google Docs" && destination == nil,
+                       "An unresolved known shortcut keeps its offline type and has no external action")
+        }
+    }
+
+    private static func lobbyMediaSizing() async throws {
+        for width: CGFloat in [320, 400, 1_024] {
+            for aspect: CGFloat in [0.5, 0.75, 1.5, 2.5, 4] {
+                let size = try await measured(CaptureCardMediaLayout(compact: true,
+                    bubbleAspect: aspect, previewFocused: true), width: width)
+                try expect(size.width <= width + 0.5 && size.height <= 230.5
+                    && abs(size.width / size.height - aspect) < 0.01,
+                    "Lobby previews hug the full portrait/page/landscape/panoramic image inside the available column")
+            }
+            for factor: CGFloat in [0.75, 1.5, 2, 100, .infinity, .nan] {
+                let size = try await measured(CaptureCardMediaLayout(compact: true, factor: factor,
+                    bubbleAspect: 0.75, previewFocused: true), width: width)
+                try expect(size.width <= width + 0.5 && size.height <= 265
+                    && abs(size.width / size.height - 0.75) < 0.01,
+                    "Zoom keeps complete media bounded and proportional, including invalid scale input")
+            }
+        }
+        let fallback = try await measuredContent(CaptureCardMediaLayout(previewFocused: true, intrinsicContent: true) {
+            Text("Preview unavailable").font(.system(size: 12)).padding(6)
+        }, width: 320)
+        let excerpt = try await measuredContent(CaptureCardMediaLayout(previewFocused: true, intrinsicContent: true) {
+            Text("A short document excerpt.").font(.system(size: 12)).padding(6)
+        }, width: 320)
+        try expect(fallback.height < 60 && excerpt.height < 60 && fallback.width < 220,
+                   "Unavailable previews and short text reserve only their readable content and usable click target")
         let legacy = try await measured(CaptureCardMediaLayout(compact: true, bubbleAspect: 1.5), width: 320)
         let explicitLegacy = try await measured(CaptureCardMediaLayout(compact: true,
             bubbleAspect: 1.5, previewFocused: false), width: 400)
-        try expect(abs(legacy.width - 96) < 0.5 && abs(legacy.height - 64) < 0.5
-                   && legacy == explicitLegacy,
-                   "Opting the lobby into large previews leaves the existing 96×64 compact thumbnail and default behavior unchanged")
+        try expect(abs(legacy.width - 96) < 0.5 && abs(legacy.height - 64) < 0.5 && legacy == explicitLegacy,
+                   "Task/project thumbnail behavior stays96×64; dense lobby sizing is explicit")
     }
 
     private static func captionHeadings(store: CaptureStore) async throws {

@@ -357,6 +357,9 @@ import SwiftUI
                         let download = try await find("ai-download-file-" + capture.id.uuidString, in: host)
                         try outsideSources(download, in: host, window: window,
                                            reason: "Calendar download stays independent of the visible lead-file drag")
+                        let handle = try await find("ai-drag-file-" + capture.id.uuidString, in: host)
+                        try checkCapture(source(label: capture.originalFilename ?? capture.title, anchor: handle,
+                                                in: host, window: window), expected: [capture], store: store)
                     }
                 }
                 try await withView(AISearchDragFixture(state: state, capture: capture, style: style),
@@ -431,7 +434,8 @@ import SwiftUI
             try outsideSources(reader, in: host, window: window,
                                reason: "Task source retains native text selection outside the task-caption drag source")
             for identifier in ["detail-title", "capture-task-status-\(task.id.uuidString)",
-                               "task-focus-duration-\(task.id.uuidString)", "detail-section-comments", "detail-section-reminder"] {
+                               "task-focus-duration-\(task.id.uuidString)", "capture-comment-composer", "capture-post-comment",
+                               "detail-section-reminder"] {
                 let control = try await find(identifier, in: host)
                 try outsideSources(control, in: host, window: window,
                                    reason: "Task \(identifier) keeps its own input outside the static task-caption drag source")

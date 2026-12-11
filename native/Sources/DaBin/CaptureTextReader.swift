@@ -91,6 +91,7 @@ struct CaptureSelectableTextReader: NSViewRepresentable {
         var renderedText: String?
         var renderedFontSize: CGFloat?
         var renderedLink: URL?
+        private var detectedWebLinks: [(NSRange, URL)] = []
         var renderedViewport: CGSize?
         var measuredContainerWidth: CGFloat?
         private struct Request {
@@ -387,6 +388,7 @@ struct CaptureSelectableTextReader: NSViewRepresentable {
             let selections = zoom.textSelections
             let foreground = NSColor(Palette.foreground)
             if attributesChanged {
+                if !sameText { detectedWebLinks = DetectedWebLinks.matches(text) }
                 let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = fontSize * 0.25
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: foreground,
@@ -394,6 +396,7 @@ struct CaptureSelectableTextReader: NSViewRepresentable {
                 content.performEditingTransaction {
                     if sameText { storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length)) }
                     else { storage.setAttributedString(NSAttributedString(string: text, attributes: attributes)) }
+                    for (range, url) in detectedWebLinks { storage.addAttribute(.link, value: url, range: range) }
                     if let link {
                         let range = (text as NSString).range(of: link.absoluteString)
                         if range.location != NSNotFound { storage.addAttribute(.link, value: link, range: range) }

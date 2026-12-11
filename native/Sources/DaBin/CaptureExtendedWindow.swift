@@ -230,7 +230,9 @@ struct CaptureExtendedScreen: View {
     private var panel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                CaptureDetailPanels(state: state, capture: capture, draft: draft, selection: $selection)
+                CaptureDetailPanels(state: state, capture: capture, draft: draft, selection: $selection,
+                    inlineComments: capture.isTask, compactComments: capture.isTask,
+                    persistentCommentComposer: capture.isTask)
                 if let message = draft.visibleMessage {
                     Text(message).daBinFont(12).foregroundStyle(draft.hasError ? Color.red : Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)

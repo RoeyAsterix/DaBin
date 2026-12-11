@@ -51,6 +51,13 @@ import SwiftUI
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
     var identifier: String? { value("accessibilityIdentifier") as? String }
+    var role: String { value("accessibilityRole") as? String ?? "" }
+    var isEnabled: Bool {
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        guard object.responds(to: selector) else { return true }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     var frame: NSRect {
         if let cell = object as? NSCell, let control = cell.controlView, let window = control.window {
             return window.convertToScreen(control.convert(control.bounds, to: nil))
@@ -84,6 +91,10 @@ import SwiftUI
     private static var checks = 0
     private static var timestamp: TimeInterval = 10_000
     private static var lastKeyDown: NSEvent?
+    private static var lastHitTarget = "No pointer event dispatched"
+    private static var lastHiddenPanelStack = ""
+    private static var requestedScreen: NSScreen?
+    private static var displayViolations = Set<String>()
     private static var searchFocusTrace: [String] = []
     private static var searchFocusObservers: [NSObjectProtocol] = []
     private var result: Int32 = 1
@@ -109,11 +120,42 @@ import SwiftUI
         }
     }
     private static func failure(_ message: String) -> NSError {
-        NSError(domain: "SearchInputTests", code: checks, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "SearchInputTests", code: checks, userInfo: [NSLocalizedDescriptionKey: message + "; last hit: " + lastHitTarget + lastHiddenPanelStack])
     }
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
         checks += 1
         guard condition() else { throw failure(message) }
+    }
+    private static func displayID(_ screen: NSScreen?) -> CGDirectDisplayID? {
+        (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+    private static func seedBoardPlacement(_ defaults: UserDefaults) {
+        guard let screen = requestedScreen else { return }
+        let frame = screen.visibleFrame
+        defaults.set([Double(frame.midX - 200), Double(frame.maxY - 24)], forKey: CornerController.boardPlacementKey)
+    }
+
+    private static func fixtureTheme(_ defaults: UserDefaults) -> ThemeSettings {
+        let environment = ProcessInfo.processInfo.environment
+        guard let raw = environment["DABIN_QA_WORKSPACE_STYLE"], let style = WorkspaceStyle(rawValue: raw) else {
+            return ThemeSettings(defaults: defaults)
+        }
+        let theme = ThemeSettings(defaults: defaults, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(style)
+        if let mode = environment["DABIN_QA_COLOR_SCHEME"] { theme.setDarkMode(mode == "dark") }
+        print("THEME: native keyboard/search \(style.rawValue), \(theme.darkModeEnabled ? "dark" : "light")")
+        return theme
+    }
+    private static func checkOwnWindows() throws {
+        guard let screen = requestedScreen, let id = displayID(screen) else { return }
+        for window in NSApp.windows where window.isVisible && window.windowNumber > 0 {
+            if displayID(window.screen) != id {
+                displayViolations.insert("window \(window.windowNumber), display \(String(describing: displayID(window.screen))), frame \(window.frame)")
+            }
+        }
+        guard displayViolations.isEmpty else {
+            throw failure("Built-in display \(id) scope escaped: \(displayViolations.sorted())")
+        }
     }
     private static func settle(_ milliseconds: Int = 100) async {
         await Task.yield(); try? await Task.sleep(for: .milliseconds(milliseconds))
@@ -128,7 +170,7 @@ import SwiftUI
     }
     private static func searchField(_ controller: CornerController) throws -> NSTextField {
         guard let field = textFields(in: controller.captureHostingView).first(where: {
-            $0.placeholderString == BoardView.searchPlaceholder
+            $0.isEditable && BoardView.isWorkspaceSearchPrompt($0.placeholderString)
         }) else { throw failure("Production Search has no mounted native query NSTextField") }
         return field
     }
@@ -161,22 +203,29 @@ import SwiftUI
         let started = ProcessInfo.processInfo.systemUptime
         let names = [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification,
                      NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
-                     NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
+                     NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification,
+                     NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                     NSApplication.didHideNotification, NSApplication.didUnhideNotification]
         searchFocusObservers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak controller] notification in
                 MainActor.assumeIsolated {
-                    guard let controller, searchFocusTrace.count < 64 else { return }
+                    guard let controller else { return }
                     let ownControl = (notification.object as? NSView)?.window === controller.board
                     let ownWindow = notification.object as? NSWindow === controller.board
                     let ownApplication = notification.object as? NSApplication === NSApp
                     guard ownControl || ownWindow || ownApplication else { return }
                     let elapsed = ProcessInfo.processInfo.systemUptime - started
+                    if searchFocusTrace.count >= 24 { searchFocusTrace.remove(at: 1) }
                     searchFocusTrace.append("\(String(format: "%.4f", elapsed))s \(notification.name.rawValue): \(searchFocusDiagnostic(controller))")
+                    if name == NSWindow.didResignKeyNotification && !controller.board.isVisible {
+                        lastHiddenPanelStack = "\nHidden panel call stack: " + Thread.callStackSymbols.prefix(48).joined(separator: "\n")
+                    }
                 }
             }
         }
     }
     private static func requireSearchFocus(_ controller: CornerController, _ context: String) async throws {
+        try checkOwnWindows()
         let deadline = Date().addingTimeInterval(5)
         while !hasSearchEditor(controller), Date() < deadline { await settle(30) }
         try expect(hasSearchEditor(controller),
@@ -227,17 +276,35 @@ import SwiftUI
         visit(root, depth: 0)
         return result
     }
-    private static func control(_ identifier: String, in controller: CornerController) async throws -> SearchInputAX {
-        var match: SearchInputAX?
-        try await wait("\(identifier) mounts a visible native interaction target") {
-            match = nodes(in: controller.captureHostingView).first {
-                $0.identifier == identifier && $0.frame.width > 0 && $0.frame.height > 0
-                    && controller.board.frame.intersects($0.frame)
-            }
-            return match != nil
+    /// A moving menu can expose both the incoming row and a clipped outgoing row.
+    /// Keep the largest visible intersection and wait for its position to settle.
+    private static func visibleControl(_ identifier: String, in controller: CornerController,
+                                       requireButton: Bool = false) async throws -> (SearchInputAX, NSRect) {
+        let window = controller.board, host = controller.captureHostingView
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        var lastFrame = NSRect.zero, stableSince = ContinuousClock.now, observed = ""
+        while ContinuousClock.now < deadline {
+            guard let root = window.contentView else { throw failure("Fixture window has no content view") }
+            let content = window.convertToScreen(root.convert(root.visibleRect, to: nil))
+            let viewport = window.convertToScreen(host.convert(host.visibleRect, to: nil)).intersection(content)
+            let candidates = nodes(in: host).filter { $0.identifier == identifier }
+            let visible = candidates.compactMap { node -> (SearchInputAX, NSRect)? in
+                guard !requireButton || (node.role == "AXButton" && node.isEnabled) else { return nil }
+                let clipped = viewport.intersection(node.frame)
+                guard !clipped.isNull, clipped.width >= 4, clipped.height >= 4 else { return nil }
+                return (node, clipped)
+            }.max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }
+            if let visible {
+                if visible.1 != lastFrame { lastFrame = visible.1; stableSince = .now }
+                if stableSince.duration(to: .now) >= .milliseconds(120) { return visible }
+            } else { lastFrame = .zero }
+            observed = "viewport=\(viewport) candidates=\(candidates.map { "\($0.role) \($0.frame)" })"
+            await settle(30)
         }
-        guard let match else { throw failure("No visible native target for \(identifier)") }
-        return match
+        throw failure("\(identifier) has no stable visible target. \(observed); \(searchFocusDiagnostic(controller))")
+    }
+    private static func control(_ identifier: String, in controller: CornerController) async throws -> SearchInputAX {
+        try await visibleControl(identifier, in: controller).0
     }
     /// Dispatch through the production window and its complete content-view
     /// hit path. A tracking button can dequeue this own-window mouse-up itself.
@@ -245,13 +312,20 @@ import SwiftUI
                               context: String, queryField: NSTextField? = nil,
                               afterMouseUp: (() -> Void)? = nil) async throws {
         let window = controller.board
+        if let screen = requestedScreen {
+            try expect(displayID(window.screen) == displayID(screen) && screen.frame.contains(screenPoint),
+                       "\(context) dispatches only on the chosen built-in display \(String(describing: displayID(screen)))")
+            try checkOwnWindows()
+        }
         guard let root = window.contentView else { throw failure("\(context) has no window content view") }
         let point = window.convertPoint(fromScreen: screenPoint)
         let local = root.convert(point, from: nil)
-        try expect(root.bounds.contains(local), "\(context) click remains inside its own fixture window")
+        let geometry = "point=\(screenPoint) local=\(local) bounds=\(root.bounds) board=\(window.frame)"
+        try expect(root.bounds.contains(local), "\(context) click remains inside its own fixture window; \(geometry); \(searchFocusDiagnostic(controller))")
         let parentPoint = root.superview.map { $0.convert(point, from: nil) } ?? point
-        guard let recipient = root.hitTest(parentPoint) else { throw failure("\(context) has no native hit-test recipient") }
-        try expect(recipient.window === window, "\(context) resolves a hit recipient in the production panel")
+        guard let recipient = root.hitTest(parentPoint) else { throw failure("\(context) has no native hit-test recipient; \(geometry); \(searchFocusDiagnostic(controller))") }
+        lastHitTarget = "\(context) recipient=\(Swift.type(of: recipient)) \(geometry) active=\(NSApp.isActive) key=\(window.isKeyWindow)"
+        try expect(recipient.window === window, "\(context) resolves a hit recipient in the production panel; \(Swift.type(of: recipient)); \(geometry); \(searchFocusDiagnostic(controller))")
         if let queryField {
             let currentEditor = queryField.currentEditor()
             try expect(recipient === queryField || recipient.isDescendant(of: queryField)
@@ -287,8 +361,8 @@ import SwiftUI
                 try await clickControl("orbit-view-menu", in: controller)
             }
         }
-        let node = try await control(identifier, in: controller)
-        try await click(NSPoint(x: node.frame.midX, y: node.frame.midY), in: controller, context: identifier)
+        let (_, rect) = try await visibleControl(identifier, in: controller)
+        try await click(NSPoint(x: rect.midX, y: rect.midY), in: controller, context: identifier)
     }
     private static func clickQuery(_ controller: CornerController, context: String,
                                    afterMouseUp: (() -> Void)? = nil) async throws {
@@ -339,19 +413,12 @@ import SwiftUI
     }
     private static func clear(_ controller: CornerController) async throws {
         startSearchFocusTrace(controller)
-        var seen = Set<ObjectIdentifier>()
-        func find(_ candidate: Any, depth: Int) -> SearchInputAX? {
-            guard depth < 35, let object = candidate as? NSObject,
-                  seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            let node = SearchInputAX(object: object)
-            if node.label == "Clear search", object.responds(to: NSSelectorFromString("accessibilityPerformPress")) { return node }
-            for child in node.children { if let match = find(child, depth: depth + 1) { return match } }
-            return nil
-        }
-        guard let clear = find(controller.captureHostingView, depth: 0) else { throw failure("Production Search has no native Clear search action") }
+        let (clear, rect) = try await visibleControl("global-search-clear", in: controller, requireButton: true)
+        try expect(clear.label == "Clear search", "The visible search action retains its native accessible name")
         try expect(clear.press(), "Clear search exposes its real native press action")
-        await settle()
-        try expect(controller.state.query.isEmpty, "The production Clear search action clears the query")
+        try await wait("The production Clear search action clears the query; target=\(rect); \(searchFocusDiagnostic(controller))") {
+            controller.state.query.isEmpty
+        }
         searchFocusTrace.append("After Clear: \(searchFocusDiagnostic(controller))")
     }
     private static func loseFocus(_ controller: CornerController) throws {
@@ -683,6 +750,10 @@ import SwiftUI
         try expectMatches(controller, query: "nebula", capture: nebula, context: "Search after native key-window reentry")
         helper.close()
 
+        if requestedScreen != nil {
+            print("DISPLAY SCOPE: built-in only; cross-display movement intentionally excluded from this run.")
+            return
+        }
         let displays = NSScreen.screens
         if displays.count > 1 {
             func displayID(_ screen: NSScreen?) -> UInt32? {
@@ -880,7 +951,10 @@ import SwiftUI
                     try await clickControl("board-back", in: controller)
                     try expect(state.route == route && state.selectedDay == historicalDay && state.filter == .files
                                && state.libraryProject == "Southbank" && state.weeklyDays == dates,
-                               "\(context) native Back restores its exact calendar, custom dates, type and project context")
+                               "\(context) native Back restores its exact calendar, custom dates, type and project context. "
+                               + "Route=\(state.route) expected=\(route), dayMatches=\(state.selectedDay == historicalDay), "
+                               + "type=\(state.filter), project=\(state.libraryProject ?? "All"), "
+                               + "weekMatches=\(state.weeklyDays == dates), panelKey=\(controller.board.isKeyWindow), active=\(NSApp.isActive)")
                     let returnedField = try requireVisibleField("\(context) after Back")
                     try expect(returnedField === field && returnedField.stringValue.isEmpty && state.query == "atlas",
                                "\(context) Back retains global words without displaying them in the permanent blank calendar entry")
@@ -1106,6 +1180,25 @@ import SwiftUI
     }
 
     private static func run() async throws {
+        let displayObserver: NSObjectProtocol?
+        if ProcessInfo.processInfo.environment["DABIN_QA_DISPLAY"] == "builtin" {
+            guard let screen = NSScreen.screens.first(where: {
+                guard let id = displayID($0) else { return false }
+                return CGDisplayIsBuiltin(id) != 0
+            }), let id = displayID(screen) else { throw failure("The requested built-in display is unavailable") }
+            requestedScreen = screen
+            print("DISPLAY SCOPE: built-in \(screen.localizedName), id=\(id), frame=\(screen.frame), scale=\(screen.backingScaleFactor).")
+            displayObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let window = notification.object as? NSWindow, window.isVisible,
+                          window.windowNumber > 0, window.occlusionState.contains(.visible),
+                          displayID(window.screen) != id else { return }
+                    displayViolations.insert("window \(window.windowNumber), display \(String(describing: displayID(window.screen))), frame \(window.frame)")
+                }
+            }
+        } else { displayObserver = nil }
+        defer { if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) } }
         defer { stopSearchFocusTrace() }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchInputQA-\(UUID().uuidString)")
         let suite = "DaBinSearchInputQA.\(UUID().uuidString)"
@@ -1138,7 +1231,8 @@ import SwiftUI
             reminders: ReminderService(store: store, client: SearchInputReminderClient()), autoCapture: autoCapture,
             manualInput: input)
         defer { autoCapture.shutdown(); previews.shutdown(); state.shutdownNotificationPresentation(); store.cancelArchiveRepair() }
-        let searchTheme = ThemeSettings(defaults: defaults)
+        let searchTheme = fixtureTheme(defaults)
+        seedBoardPlacement(defaults)
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: searchTheme, animateRobotTransitions: false, robotReduceMotion: { false })
         controller.startWindowObservation()
@@ -1219,7 +1313,9 @@ import SwiftUI
         try expect(privateReads == guardedReads && capturePastes == 0,
                    "Wrong-route event rejection never reads Search or captures content")
         state.route = .search; await settle(150)
-        let foreignWindow = DaBinPanel(contentRect: NSRect(x: -5_000, y: -5_000, width: 80, height: 80),
+        let foreignOrigin = requestedScreen.map { CGPoint(x: $0.visibleFrame.midX, y: $0.visibleFrame.midY) }
+            ?? CGPoint(x: -5_000, y: -5_000)
+        let foreignWindow = DaBinPanel(contentRect: NSRect(origin: foreignOrigin, size: .init(width: 80, height: 80)),
             styleMask: [.borderless], backing: .buffered, defer: false)
         foreignWindow.isReleasedWhenClosed = false
         defer { foreignWindow.close() }
@@ -1255,7 +1351,8 @@ import SwiftUI
         try await checkNativeClickAndMatching(controller, atlas: atlas, nebula: nebula)
         controller.shutdown()
 
-        let animatedTheme = ThemeSettings(defaults: defaults)
+        let animatedTheme = fixtureTheme(defaults)
+        seedBoardPlacement(defaults)
         let animated = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: animatedTheme, animateRobotTransitions: true, robotReduceMotion: { false })
         animated.startWindowObservation()
@@ -1295,6 +1392,7 @@ import SwiftUI
         try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
                    "Pending Explorer focus and real Search typing preserve every archive record")
 
+        try checkOwnWindows()
         print("PASS: \(checks) production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks")
     }
 }

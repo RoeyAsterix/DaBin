@@ -31,6 +31,9 @@ POLICIES = [
     ("task.planning", "TaskPlanning.swift", "TaskPlanningPolicy", EFFECT_OWNERS),
     ("capture.payload", "CaptureSnapshotPayload.swift", "CaptureSnapshotPayload",
      EFFECT_OWNERS | {"Capture"}),
+    ("ai.connection", "AIWorkConnection.swift", "AIWorkConnection", EFFECT_OWNERS),
+    ("ai.selection", "AIWorkConnection.swift", "AIWorkProjectSelection", EFFECT_OWNERS),
+    ("ai.chat.review", "CodexChatReview.swift", "CodexChatReview", EFFECT_OWNERS),
 ]
 # These are ownership declarations, not a diagnostic allowlist: a new database
 # owner is an architecture change that must update this contract explicitly.
@@ -98,6 +101,15 @@ def check_sources(sources):
         if not path.startswith("Sources/DaBin/"):
             continue
         filename = Path(path).name
+        # Meeting content must never acquire a hosted inference, upload, browser
+        # or legacy network-capable speech path. Explicit system asset setup is
+        # separate; actual generation stays on SystemLanguageModel.default.
+        if filename.startswith("Meeting"):
+            forbidden = {"URLSession", "URLRequest", "NWConnection", "NWListener", "WebSocket", "Process",
+                         "WKWebView", "SFSpeechRecognizer", "CloudKit", "Network", "WebKit"}
+            for token in identifiers(code):
+                if token.group() in forbidden:
+                    finding("meeting.local-only", path, f"Meeting processing cannot depend on {token.group()}", token.start())
         for name, owners in CONSTRUCTION_OWNERS.items():
             construction = r"\b" + name + r"\s*(?:\.\s*init\s*)?\("
             for match in re.finditer(construction, code):
@@ -133,7 +145,7 @@ def inspect(root):
     return {"schemaVersion": 1, "recordedUTC": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "status": "passed" if not findings else "failed", "scope": "Selected lexical ownership contracts, not exhaustive Swift semantic or module dependency enforcement",
             "sourceCount": len(sources), "sourceFingerprint": fingerprint(inputs), "inputs": inputs,
-            "rules": [rule for rule, *_ in POLICIES] + ["storage.construction", "voice.helper", "voice.protocol"],
+            "rules": [rule for rule, *_ in POLICIES] + ["storage.construction", "voice.helper", "voice.protocol", "meeting.local-only"],
             "findings": findings}
 
 

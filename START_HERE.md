@@ -1,5 +1,7 @@
 # DaBin package for Open Design
 
+For current behavior, use the [Mac guide](docs/guide/index.html), [native source guide](native/README.md) and [build 282 notes](docs/RELEASE_NOTES_0.4.108_282.md). The design handoffs below are historical references, not the current application specification.
+
 This is the archived Open Design packet. The current source candidate and verified delivery are documented in [README.md](README.md), [the native guide](native/README.md) and [the current QA report](docs/qa/testflight-180-final/README.md). The instructions below describe the earlier design assignment.
 
 Start with [OPEN_DESIGN_HANDOFF.md](./OPEN_DESIGN_HANDOFF.md). It contains the current assignment, the user's latest feedback, required behavior, deliverables, and a ready-to-send prompt.

@@ -242,6 +242,27 @@ import PDFKit
         try expect(editor.string == "Fresh note", "The replacement document's own Redo remains functional")
     }
 
+    private static func checkSeparateProjectAutosave(root: URL) async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = WorkspaceStore(root: root)
+        let automatic = WorkspaceSnapshot.projectKey("Studio A")
+        let manual = WorkspaceSnapshot.projectKey("Studio B")
+        workspace.stageScratchpad(text: "Pending edits in Studio A", richTextRTFD: nil, project: "Studio A")
+        try workspace.setScratchpad(text: "Saved in Studio B", project: "Studio B")
+        try expect(workspace.pendingScratchpads[automatic] == "Pending edits in Studio A"
+                   && workspace.pendingScratchpadNotes[manual] == nil,
+                   "A manual note save commits only its own project immediately")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while workspace.hasUnsavedChanges, .now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let reopened = WorkspaceStore(root: root)
+        try expect(!workspace.hasUnsavedChanges
+                   && reopened.scratchpad(project: "Studio A") == "Pending edits in Studio A"
+                   && reopened.scratchpad(project: "Studio B") == "Saved in Studio B",
+                   "Saving another project leaves the queued autosave in place and both notes survive reopening")
+    }
+
     static func main() async throws {
         try checkExternalReplacementUndo()
         try checkImportBudgets()
@@ -249,6 +270,7 @@ import PDFKit
         let root = files.temporaryDirectory.appendingPathComponent("DaBinRichNotesQA-\(UUID().uuidString)")
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
+        try await checkSeparateProjectAutosave(root: root.appendingPathComponent("Separate projects"))
         try checkEncodedAttachmentBudget(root: root)
         let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
         let workspace = WorkspaceStore(root: store.root)

@@ -31,16 +31,23 @@ struct ExplorerProjectDay: Hashable, Sendable {
                       filter: CaptureFilter, pinnedOnly: Bool, now: Date = Date(), query: String? = nil) -> [Capture] {
         let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let words = CaptureSearch.normalized(query ?? workspace.explorerQuery).split(whereSeparator: \.isWhitespace).map(String.init)
-        let parents = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
+        let dates = WorkspaceDateWindow(filter: workspace.dateFilter, selection: workspace.selectedDateRange, now: now)
+        let source = workspace.sourceApplication
+        let origin = workspace.originFilter
+        let unfiledOnly = workspace.explorerUnfiledOnly && project == nil
+        var parents: [UUID: Capture]?
         return captures.filter { capture in
-            let parent = capture.parentTaskID.flatMap { parents[$0] }
-            let projectName = parent == nil ? capture.projectName : parent?.projectName
-            guard capture.showsWorkspaceCard, capture.deletedAt == nil, !visibility.isArchived(capture), project == nil || projectName == project,
-                  !(workspace.explorerUnfiledOnly && project == nil) || projectName == nil,
+            guard capture.showsWorkspaceCard, capture.deletedAt == nil,
                   filter.includes(capture), !pinnedOnly || capture.isPinned,
-                  workspace.sourceApplication == nil || WorkspaceQuery.sourceName(capture) == workspace.sourceApplication,
-                  workspace.dateFilter.includes(capture.captureDay, now: now),
-                  workspace.originFilter.includes(capture.captureOrigin) else { return false }
+                  dates.includes(day: capture.captureDay), origin.includes(capture.captureOrigin),
+                  source == nil || WorkspaceQuery.sourceName(capture) == source,
+                  !visibility.isArchived(capture) else { return false }
+            let parent = capture.parentTaskID.flatMap { id -> Capture? in
+                if parents == nil { parents = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) }) }
+                return parents?[id]
+            }
+            let projectName = parent == nil ? capture.projectName : parent?.projectName
+            guard project == nil || projectName == project, !unfiledOnly || projectName == nil else { return false }
             // Browsing does not need to fold the full immutable content of every
             // capture. Large pasted documents must stay out of the empty-search path.
             guard !words.isEmpty else { return true }

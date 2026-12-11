@@ -93,12 +93,9 @@ struct AIWorkOriginalAction: View {
                 } label: {
                     if presentation == .card {
                         Label {
-                            HStack(spacing: 3) {
-                                Text(Self.shortSource(work.source))
-                                Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
-                            }
+                            Text(Self.shortSource(work.source))
                         } icon: {
-                            AIWorkSourceIcon(source: work.source, size: 13)
+                            Image(systemName: "arrow.up.forward.square")
                         }
                     } else {
                         Label("Open original", systemImage: "arrow.up.forward.square")
@@ -167,8 +164,8 @@ struct AIWorkDownloadButton: View {
             let retention = AIWorkFileRetention(capture: capture)
             let availability = AIWorkDownloadAvailability(capture: capture)
             let currentFile = availability.currentFile
-            let title = currentFile == nil ? (showsShortTitle ? "Save copy" : "Download file")
-                : (showsShortTitle ? "Save current…" : "Download current file…")
+            let title = currentFile == nil ? (showsShortTitle ? "Download" : "Download file")
+                : (showsShortTitle ? "Current file…" : "Download current file…")
             let detail = currentFile != nil ? "Save a copy of the current file in the Codex project."
                 : retention.hasSavedCopy ? "Save a verified copy of the file from this exchange." : retention.detail
             Button {
@@ -264,5 +261,35 @@ struct AIWorkDownloadButton: View {
 
     private func isCurrent(_ work: AIWorkMetadata) -> Bool {
         state.store.currentCapture(id: capture.id)?.aiWork?.matchesReceipt(work) == true
+    }
+}
+
+/// A visible drag handle uses the same verified archive revision as Download.
+@MainActor
+struct AIWorkFileDragHandle: View {
+    @Environment(\.workspaceZoom) private var zoom
+    let state: AppState
+    @ObservedObject var capture: Capture
+    var compact = false
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        if AIWorkFileRetention(capture: capture).hasSavedCopy {
+            Label("Drag", systemImage: "line.3.horizontal")
+                .labelStyle(CardActionLabelStyle(iconOnly: compact))
+                .font(.system(size: zoom.fontSize(12, maximum: 15), weight: .medium))
+                .padding(.horizontal, compact ? 0 : 10)
+                .padding(.vertical, compact ? 0 : 6)
+                .frame(minWidth: 32, minHeight: 32)
+                .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.6).allowsHitTesting(false) }
+                .contentShape(Rectangle()).fixedSize()
+                .nativeContentDrag(identity: capture.id, label: capture.originalFilename ?? capture.title, items: {
+                    try ExplorerTransfer.savedAIFileDrag(for: capture, store: state.store)
+                }, onError: { state.reportFailure($0.localizedDescription) })
+                .accessibilityLabel("Drag saved file")
+                .accessibilityIdentifier("ai-drag-file-" + capture.id.uuidString)
+                .buddyHelp("Drag this saved file into another app")
+        }
     }
 }

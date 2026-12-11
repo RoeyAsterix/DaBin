@@ -12,19 +12,23 @@ struct VoicePendingSession: Codable, Identifiable {
     let createdAt: Date
     var audioDirectoryName: String?
     var savedCaptureID: UUID?
+    var meeting: MeetingNotes?
+    var memoComments: [MeetingNote]?
+    var includeSystemAudio: Bool? // Older receipts always included Mac audio.
 }
 
 struct VoicePendingArchive {
+    static let maximumReceiptBytes = 32_767
     let root: URL
 
     init(archiveRoot: URL) { root = archiveRoot.appendingPathComponent("VoicePending", isDirectory: true) }
 
     func directory(for id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
 
-    func create(title: String, project: String?, parentTaskID: UUID?, includeMicrophone: Bool) throws -> VoicePendingSession {
+    func create(title: String, project: String?, parentTaskID: UUID?, includeMicrophone: Bool, includeSystemAudio: Bool = true, meeting: MeetingNotes? = nil) throws -> VoicePendingSession {
         try OriginalFileStorage.ensurePrivateDirectory(root)
         let session = VoicePendingSession(id: UUID(), title: String(title.prefix(500)), projectName: project,
-            parentTaskID: parentTaskID, includeMicrophone: includeMicrophone, createdAt: Date())
+            parentTaskID: parentTaskID, includeMicrophone: includeMicrophone, createdAt: Date(), meeting: meeting, includeSystemAudio: includeSystemAudio)
         try OriginalFileStorage.ensurePrivateDirectory(directory(for: session.id), withIntermediateDirectories: false)
         try save(session)
         return session
@@ -35,7 +39,11 @@ struct VoicePendingArchive {
         try OriginalFileStorage.ensurePrivateDirectory(folder, withIntermediateDirectories: false)
         let url = folder.appendingPathComponent("Destination.json")
         if FileManager.default.fileExists(atPath: url.path) { try OriginalFileStorage.validateRegularFile(url) }
-        try JSONEncoder().encode(session).write(to: url, options: .atomic)
+        let bytes = try JSONEncoder().encode(session)
+        guard bytes.count <= Self.maximumReceiptBytes else {
+            throw CaptureStoreError.invalidOriginal("The recording recovery receipt exceeds its 32 KiB metadata limit. Existing recording files and recovery details were kept.")
+        }
+        try bytes.write(to: url, options: .atomic)
     }
 
     func discover() throws -> [VoicePendingSession] {
@@ -52,10 +60,11 @@ struct VoicePendingArchive {
             let url = folder.appendingPathComponent("Destination.json")
             do {
                 try OriginalFileStorage.validateRegularFile(url)
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size < 32_768 else { continue }
-                let session = try JSONDecoder().decode(VoicePendingSession.self, from: Data(contentsOf: url))
-                guard session.id == id, session.title.count <= 500,
+                let bytes = try LocalMetadataReader.read(url, maximumBytes: Self.maximumReceiptBytes)
+                let session = try JSONDecoder().decode(VoicePendingSession.self, from: bytes)
+                guard session.id == id, session.title.count <= 500, session.meeting?.isValid ?? true,
+                      session.memoComments.map(MeetingNote.validList) ?? true,
+                      session.meeting == nil || session.memoComments == nil,
                       session.audioDirectoryName.map(VoiceAudioRecording.isSessionDirectoryName) ?? true else { continue }
                 if try audioDirectory(for: session) != nil { sessions.append(session) }
             } catch { continue } // Keep damaged/unknown data; never delete it during discovery.
@@ -96,8 +105,7 @@ struct VoicePendingArchive {
         let children = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         guard children.count == 1, children[0].lastPathComponent == "Destination.json" else { return false }
         try OriginalFileStorage.validateRegularFile(destination)
-        guard (try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) < 32_768 else { return false }
-        let bytes = try Data(contentsOf: destination)
+        let bytes = try LocalMetadataReader.read(destination, maximumBytes: Self.maximumReceiptBytes)
         let stored = try JSONDecoder().decode(VoicePendingSession.self, from: bytes)
         guard stored.id == session.id, stored.audioDirectoryName == nil, stored.savedCaptureID == nil else { return false }
         try FileManager.default.removeItem(at: destination)

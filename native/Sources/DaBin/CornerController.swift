@@ -26,6 +26,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     let robot: RobotView
     let bin: DaBinPanel
     let board: DailyCapturePanel
+    let compactRecording = CompactRecordingWindow()
     let captureHostingView: DailyCaptureHostingView
     let appFrame: RobotAppFrameView
     private(set) var robotLifecycle = RobotLifecycle()
@@ -58,6 +59,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private var idlePeeking = false
     private var timer: Timer?
     private var pointerTimerIsPaused = false
+    private lazy var nativePointerDriver = RobotPointerDriver { [weak self] point in
+        self?.pollPointer(at: point)
+    }
     private(set) var isShutDown = false
     private var activeScreen: NSScreen?
     private var activeTarget: RobotRevealTarget = .corner(.bottomRight)
@@ -129,6 +133,16 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private(set) var boardFrameApplicationCount = 0
     private var lastLayoutRoute: BoardRoute?
     private var lastLayoutFilter: CaptureFilter?
+    private struct SearchWindowPresentation {
+        let frame: NSRect
+        let restoreFrame: NSRect?
+        let expansionBelongsToWeek: Bool
+    }
+    private var searchWindowFrames: [UInt: SearchWindowPresentation] = [:]
+    private var lastSearchWindowRevision: UInt?
+    private var isWeeklyWindowContext: Bool {
+        state.route == .weekly || (state.route == .search && state.searchPresentationRoute == .weekly)
+    }
     private var weeklyDirection: WeeklyExpansionDirection?
     /// A Week stretch is temporary and must not replace the user's normal
     /// window size. Choosing other dates reopens full view; changing captures
@@ -303,6 +317,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         input.onResult = { [weak self] captures, errors in self?.received(captures, errors: errors) }
         state.workspaceWindowSizing = self
         state.onDismiss = { [weak self] in self?.dismiss() }
+        state.onMinimizeRecording = { [weak self] in self?.minimizeRecording() }
         board.onRequestClose = { [weak self] in self?.dismiss() }
         state.onBoardDragStarted = { [weak self] point in self?.beginBoardDrag(pointer: point) }
         state.onBoardDragEnded = { [weak self] point in
@@ -428,8 +443,21 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
 
     func handleNativePointer(at point: NSPoint) {
         guard !isShutDown else { return }
-        if pointerTimerIsPaused { pollPointer(at: point) }
-        else { sampleCompanionPointer(at: point) }
+        // Keyboard reveal holds a stationary paste target. Once the pointer
+        // moves, return ownership to the anchored, cursor-led companion even
+        // when it stays inside the robot's interaction corridor.
+        if keyboardHold, hypot(point.x - focusPoint.x, point.y - focusPoint.y) >= 4 {
+            keyboardHold = false
+            suppressUntilExit = false
+        }
+        // Keep click/drop admission current immediately. The companion's gaze,
+        // hands and edge travel must follow native input too, rather than wait
+        // for the slower clock that owns its watch/retreat timing.
+        sampleCompanionPointer(at: point)
+        guard !board.isVisible else { return }
+        if bin.isVisible || pointerTimerIsPaused || companionApproachTarget(at: point) != nil {
+            nativePointerDriver.submit(point)
+        }
     }
 
     func sampleCompanionPointer(at point: NSPoint) {
@@ -441,6 +469,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     /// One-way disposal removes every native event source owned by this session.
     func shutdown() {
         guard !isShutDown else { return }
+        nativePointerDriver.cancel()
         state.workspaceZoom.finishInteraction()
         WorkspaceZoomWindowRendering.cancel(for: board)
         boardResizePhase = .idle
@@ -489,6 +518,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         if state.robotInput === input { state.robotInput = nil }
         if state.workspaceWindowSizing === self { state.workspaceWindowSizing = nil }
         state.onDismiss = nil; state.onBoardDragStarted = nil; state.onBoardDragEnded = nil
+        state.onMinimizeRecording = nil
+        compactRecording.hide()
         state.workspaceZoom.onInteractionBegan = nil
         state.workspaceZoom.onFactorChanged = nil
         state.workspaceZoom.onInteractionEnded = nil
@@ -616,7 +647,12 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private func pollCompanion(at point: NSPoint, now: Date) -> Bool {
         if !companionEncounterActive {
             guard let (screen, target, _) = companionApproachTarget(at: point) else { return false }
+            let alreadyVisible = bin.isVisible && robot.isPresented && !robot.isOrbitRetreating
+                && activeScreen == screen && activeTarget == target
             reveal(on: screen, target: target, pointer: point, companion: true)
+            // Handing an already visible keyboard/drop reveal to the cursor
+            // must not tuck the robot away and play a second entrance.
+            companionEncounter.reset(revealed: alreadyVisible)
             companionEncounterActive = true
         }
         guard let screen = activeScreen else { return false }
@@ -846,6 +882,14 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         beginRobotInputInteraction()
     }
 
+    /// Robot-home changes and reveals share the same in-memory anchor.
+    /// A first-open board has no saved placement yet, but still owns its origin.
+    private func preserveOpenBoardOrigin() {
+        if board.isVisible, boardTopLeft == nil {
+            boardTopLeft = NSPoint(x: board.frame.minX, y: board.frame.maxY)
+        }
+    }
+
     func reveal(on screen: NSScreen, corner: ScreenCorner, focus: Bool = false) {
         reveal(on: screen, target: .corner(corner), focus: focus)
     }
@@ -870,9 +914,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         // A new drop corner must not relocate an already-open board when the
         // incoming capture resizes it. This is only an in-memory anchor; the
         // user's saved placement still changes exclusively through header drag.
-        if board.isVisible, boardTopLeft == nil {
-            boardTopLeft = NSPoint(x: board.frame.minX, y: board.frame.maxY)
-        }
+        preserveOpenBoardOrigin()
         activeScreen = screen; activeTarget = target
         configureRobotPlacement(on: screen, target: target)
         robot.cornerCharacterFrame = hasPersistentProjectRecording && target != .cameraIsland
@@ -895,10 +937,18 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                 if target == .cameraIsland,
                    let island = CornerGeometry.cameraIslandRect(on: screen),
                    let layout = QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top) {
-                    let perch: QuietOrbitPerch = hasPersistentProjectRecording ? .bottom
-                        : layout.perch(at: pointer ?? NSEvent.mouseLocation)
+                    let perch: QuietOrbitPerch
+                    if hasPersistentProjectRecording { perch = .bottom }
+                    else if initializingCompanion && !entering && !changed && !robot.isOrbitRetreating {
+                        perch = robot.orbitPerch
+                    } else { perch = layout.perch(at: pointer ?? NSEvent.mouseLocation) }
                     orbitDwell = QuietOrbitPerchDwell(current: perch)
-                    if companion { robot.presentCompanion(from: entrance, orbit: layout, perch: perch) }
+                    if companion || focus && !hasPersistentProjectRecording {
+                        robot.presentCompanion(from: entrance, orbit: layout, perch: perch)
+                        if !companion {
+                            robot.updateCompanion(.init(phase: .reaching, progress: 1, pointer: .zero))
+                        }
+                    }
                     else { robot.revealOrbit(in: layout, at: perch) }
                 }
                 else if companion { robot.presentCompanion(from: entrance) }
@@ -976,7 +1026,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             expansionBelongsToWeek = false
             // Automatic layouts retain their compact anchor, even when the
             // route changed while expanded from a left-opening Week.
-            if state.route == .weekly {
+            if isWeeklyWindowContext {
                 weeklyUserSize = target.size
             } else if userBoardSize != nil {
                 userBoardSize = target.size
@@ -984,7 +1034,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             }
         } else {
             frameBeforeExpansion = board.frame
-            expansionBelongsToWeek = state.route == .weekly
+            expansionBelongsToWeek = isWeeklyWindowContext
             target = screen.visibleFrame
         }
         setBoardFrame(target)
@@ -1040,7 +1090,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         let fitted = BoardResizeGeometry.fitted(frame, visible: screen.visibleFrame)
         frameBeforeExpansion = nil
         expansionBelongsToWeek = false
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             weeklyUserSize = fitted.size
             let normalWidth = normalBoardFrame(on: screen).width
             boardTopLeft = CornerGeometry.compactTopLeft(weeklyFrame: fitted, compactWidth: normalWidth,
@@ -1232,7 +1282,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
               let screen = boardScreen(),
               let frame = workspaceZoomGeometry?.frame(at: factor, visible: screen.visibleFrame) else { return }
         workspaceZoomChangedGeometry = true
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             weeklyUserSize = frame.size
             boardTopLeft = CornerGeometry.compactTopLeft(weeklyFrame: frame,
                 compactWidth: normalBoardFrame(on: screen).width, direction: weeklyDirection ?? .right)
@@ -1250,7 +1300,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         state.workspaceZoom.anchorInWindow = nil
         guard workspaceZoomChangedGeometry else { return }
         workspaceZoomChangedGeometry = false
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             rememberBoardPosition()
             return
         }
@@ -1293,6 +1343,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
 
     func showBoard(immediate: Bool = false) {
         guard !isShutDown, boardDragStartFrame == nil, let screen = boardScreen() else { return }
+        nativePointerDriver.cancel()
         cancelIdlePeek()
         onWillOpenBoard?()
         if (immediate || state.quickAccessSettings.quietMode), robotTransitionTarget != nil {
@@ -1604,11 +1655,15 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private func layoutBoard(on screen: NSScreen) {
         let previousRoute = lastLayoutRoute
         let previousFilter = lastLayoutFilter
+        if previousRoute == .search, let revision = lastSearchWindowRevision {
+            searchWindowFrames[revision] = SearchWindowPresentation(frame: boardAnimationTarget ?? board.frame,
+                restoreFrame: frameBeforeExpansion, expansionBelongsToWeek: expansionBelongsToWeek)
+        }
         let weeklyKey = WeeklyLayoutKey(selectedDays: state.weeklyDays)
         let weeklyDaysChanged = state.route == .weekly && lastWeeklyLayoutKey != weeklyKey
         let enteringWeek = state.route == .weekly && (previousRoute == .daily || previousRoute == .inbox)
         if weeklyDaysChanged || enteringWeek { weeklyUserSize = nil }
-        if expansionBelongsToWeek && state.route != .weekly {
+        if expansionBelongsToWeek && !isWeeklyWindowContext {
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
         }
@@ -1633,7 +1688,27 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             }
         }
         let frame: NSRect
-        if frameBeforeExpansion != nil {
+        if state.route == .search {
+            // Query, filter and tab changes retain the user's workspace. A
+            // result may temporarily use a smaller reader, then Back restores
+            // this search session's own frame and chronological date columns.
+            let revision = state.searchSessionRevision
+            let saved = searchWindowFrames[revision]
+            let existing = saved?.frame
+                ?? (previousRoute == nil || !board.isVisible ? normalBoardFrame(on: screen) : boardAnimationTarget ?? board.frame)
+            if let saved {
+                frameBeforeExpansion = saved.restoreFrame
+                expansionBelongsToWeek = saved.expansionBelongsToWeek
+            }
+            frame = BoardResizeGeometry.fitted(existing, visible: screen.visibleFrame, minimum: .zero)
+            searchWindowFrames[revision] = SearchWindowPresentation(frame: frame,
+                restoreFrame: frameBeforeExpansion, expansionBelongsToWeek: expansionBelongsToWeek)
+            lastSearchWindowRevision = revision
+            if searchWindowFrames.count > NavigationHistory.maximumEntries,
+               let oldest = searchWindowFrames.keys.filter({ $0 != revision }).min() {
+                searchWindowFrames.removeValue(forKey: oldest)
+            }
+        } else if frameBeforeExpansion != nil {
             frame = screen.visibleFrame
         } else if workspaceZoomOwnsNormalSize && state.route != .weekly {
             // A coupled zoom remains the normal size beneath Week's
@@ -1660,7 +1735,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         if state.route == .weekly { lastWeeklyLayoutKey = weeklyKey }
         lastLayoutRoute = state.route
         lastLayoutFilter = state.filter
-        board.title = state.route == .weekly ? "DaBin Week" : "DaBin Daily"
+        board.title = state.route == .search ? "DaBin Search" : state.route == .weekly ? "DaBin Week" : "DaBin Daily"
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let weeklyTransition = CornerGeometry.shouldAnimateWeeklyTransition(from: previousRoute, to: state.route,
             visible: board.isVisible, reduceMotion: reduceMotion)
@@ -1758,7 +1833,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                                                    minimum: userBoardSize == nil || workspaceZoomOwnsNormalSize ? .zero : nil)
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
-            if state.route == .weekly {
+            if isWeeklyWindowContext {
                 weeklyUserSize = restored.size
             } else if userBoardSize != nil { userBoardSize = restored.size }
             setBoardFrame(restored)
@@ -1821,12 +1896,13 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                 workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
             } else { rebaseWorkspaceZoom() }
         }
-        if state.route == .daily || state.route == .search, let screen = boardScreen() {
+        if state.route == .daily, let screen = boardScreen() {
             let compactWidth = CornerGeometry.panelFrame(robot: .zero, visible: screen.visibleFrame,
                                                          corner: .bottomLeft).width
-            // A user drag can leave the header off screen, or interrupt a
-            // weekly fold at an intermediate width. Recover normal geometry
-            // before applying fixed-top resizing to subsequent filter changes.
+            // Daily may need to recover its compact content-driven geometry.
+            // Search instead owns a saved frame: retain its layout route so
+            // layoutBoard records this released frame before reading it back.
+            // Invalidating Search here restores the pre-drag frame and expansion.
             if !screen.visibleFrame.contains(board.frame) || abs(board.frame.width - compactWidth) > 0.5 {
                 lastLayoutRoute = nil
             }
@@ -1854,7 +1930,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private func rememberBoardPosition() {
         guard frameBeforeExpansion == nil else { return }
         let point: NSPoint
-        if lastLayoutRoute == .weekly, let direction = weeklyDirection {
+        if isWeeklyWindowContext, let direction = weeklyDirection {
             let visible = NSScreen.screens.first { $0.frame.contains(NSPoint(x: board.frame.midX, y: board.frame.maxY - 20)) }
                 ?? boardScreen()
             let compactWidth = visible.map { normalBoardFrame(on: $0).width } ?? 400
@@ -1871,6 +1947,17 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         }
     }
 
+    private func minimizeRecording() {
+        guard !isShutDown, state.voiceRecording.showsRecorder, let screen = board.screen ?? boardScreen() else { return }
+        state.flushPendingDraftsForWindowInteraction()
+        dismiss()
+        compactRecording.show(state: state, theme: appearanceSettings, screen: screen) { [weak self] in
+            guard let self, !self.isShutDown else { return }
+            self.showBoard(immediate: true)
+            self.state.showActiveVoiceRecording()
+        }
+    }
+
     private func collapseFromRobotHead() {
         guard !isShutDown, board.isVisible, board.attachedSheet == nil, NSApp.modalWindow == nil,
               !state.showingProjectManagement else { return }
@@ -1880,6 +1967,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
 
     func dismiss() {
         guard !isShutDown else { return }
+        nativePointerDriver.cancel()
         state.closeAIWorkThread()
         state.endSearchSession()
         cancelBoardInteraction()
@@ -1943,7 +2031,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         let conversation = state.aiWorkThreadCaptureID
         let aiFilter = state.timelineAIWorkFilter
         let projectQuery = state.workspace.explorerQuery
-        let projectDates = state.workspace.dateFilter
+        let projectDates = state.workspace.dateFilterKey
+        let projectSource = state.workspace.sourceApplication
+        let projectOrigin = state.workspace.originFilter
         let projectPresentation = destination.flatMap { state.projectPresentation[$0] }
         let revealInTimeline: Bool
         switch state.route {
@@ -1957,7 +2047,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                   self.state.aiWorkThreadCaptureID == conversation,
                   self.state.timelineAIWorkFilter == aiFilter,
                   self.state.workspace.explorerQuery == projectQuery,
-                  self.state.workspace.dateFilter == projectDates,
+                  self.state.workspace.dateFilterKey == projectDates,
+                  self.state.workspace.sourceApplication == projectSource,
+                  self.state.workspace.originFilter == projectOrigin,
                   destination.flatMap({ self.state.projectPresentation[$0] }) == projectPresentation,
                   let first = captures.first else { return }
             // Reveal today's caption and clear incompatible filters without
@@ -2040,6 +2132,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     }
 
     @objc private func screensChanged() {
+        compactRecording.fitToDisplay()
         screenChangeEventCount &+= 1
         displayConfigurationChanged(frames: NSScreen.screens.map(\.frame))
     }
@@ -2110,6 +2203,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     /// owns its result feedback. Apply the latest preference once both finish.
     private func applyPendingRobotHomeChange(at now: Date) {
         guard pendingRobotHomeChange, !saving, !dragActive, now >= feedbackUntil else { return }
+        // Capture the board before changing the robot target. A pending layout
+        // debounce can run before the next reveal and otherwise re-anchor it.
+        preserveOpenBoardOrigin()
         pendingRobotHomeChange = false
         hideRobot()
         // Preference delivery is scheduled after willSet. Every presenter now

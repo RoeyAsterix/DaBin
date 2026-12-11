@@ -39,6 +39,9 @@ import SwiftUI
     var help: String {
         [value("accessibilityHelp"), attribute("AXHelp")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
+    var textValue: String {
+        [value("accessibilityValue"), attribute("AXValue")].compactMap { $0 as? String }.first ?? label
+    }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
@@ -155,15 +158,21 @@ import SwiftUI
     }
 
     private static func withContent<Content: View>(_ content: Content,
+                                    width: CGFloat = 360, height: CGFloat = 240,
+                                    appearance: NSAppearance.Name? = nil,
                                     body: (NSView, NSWindow) async throws -> Void) async throws {
         let hosting = NSHostingView(rootView: content
-            .frame(width: 360, height: 240))
-        hosting.frame = NSRect(x: 0, y: 0, width: 360, height: 240)
+            .frame(width: width, height: height))
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
         hosting.wantsLayer = true
-        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 360, height: 240),
+        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: width, height: height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
+        if let appearance {
+            window.appearance = NSAppearance(named: appearance)
+            hosting.appearance = NSAppearance(named: appearance)
+        }
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
         // SwiftUI materializes native accessibility only for an ordered window.
         // Render offscreen without makeKey, activation, or a global pointer event.
@@ -700,6 +709,74 @@ import SwiftUI
             options: [.prettyPrinted, .sortedKeys]).write(to: output.appendingPathComponent("project-preview-reader-report.json"))
     }
 
+    private static func checkHTMLFallback(store: CaptureStore, thumbnail: Data) async throws {
+        let examples = [
+            ("Freelance proposal.html", "<html><body><h1>A proposal</h1></body></html>"),
+            ("Interactive estimate.HTM", "<script>document.body.innerHTML='Requires JavaScript'</script>"),
+            ("Empty export.xhtml", "")
+        ]
+        for (filename, markup) in examples {
+            let bytes = Data(markup.utf8)
+            let capture = try fixture(store: store, kind: .file, filename: filename,
+                                      data: bytes, thumbnail: thumbnail)
+            var opens = 0
+            for expanded in [false, true] {
+                let view: AnyView = expanded
+                    ? AnyView(ExtendedCaptureCanvas(store: store, capture: capture, zoom: CaptureZoomState(),
+                                                    onOpenOriginal: { opens += 1 }))
+                    : AnyView(DetailPreview(store: store, capture: capture, height: 280,
+                                            onOpenOriginal: { opens += 1 }))
+                try await withContent(view) { hosting, _ in
+                    // The containing preview intentionally owns the root AX ID.
+                    let summary = try await find(hosting, id: expanded ? "capture-extended-canvas" : "detail-preview")
+                    let action = try await find(hosting, id: "html-file-show-original")
+                    try expect(summary.frame.height > 30 && summary.frame.height < 180,
+                               "HTML details stay compact instead of reserving a blank media canvas")
+                    try expect(nodes(hosting).contains { $0.textValue == filename || $0.label == filename },
+                               "HTML details identify the actual saved file")
+                    try expect(!nodes(hosting).contains { $0.identifier == "capture-extended-document" },
+                               "HTML must never mount a blank Quick Look reader")
+                    let before = opens
+                    try expect(action.press(), "HTML exposes a working Show original action")
+                    try expect(opens == before + 1, "Showing HTML invokes only its explicit file action")
+                }
+            }
+            try expect(opens == 2, "Displaying HTML does not automatically open a browser")
+            let retained = try Data(contentsOf: store.root.appendingPathComponent(capture.attachmentRelativePath!))
+            try expect(retained == bytes, "HTML fallback preserves original bytes, including empty and scripted files")
+
+            if filename.hasSuffix(".html"),
+               let path = ProcessInfo.processInfo.environment["DABIN_DETAIL_PREVIEW_QA_OUTPUT"] {
+                let output = URL(fileURLWithPath: path)
+                try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+                for dark in [false, true] {
+                    for width: CGFloat in [400, 1024] {
+                        let view = ExtendedCaptureCanvas(store: store, capture: capture, zoom: CaptureZoomState(),
+                                                         onOpenOriginal: {})
+                            .environment(\.colorScheme, dark ? .dark : .light)
+                            .padding(16)
+                        try await withContent(view, width: width, height: 200,
+                                              appearance: dark ? .darkAqua : .aqua) { hosting, _ in
+                            let bitmap = try readerBitmap(hosting)
+                            guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                                throw NSError(domain: "DetailPreviewInteractionTests", code: 30)
+                            }
+                            try png.write(to: output.appendingPathComponent("html-details-\(dark ? "dark" : "light")-\(Int(width)).png"))
+                        }
+                    }
+                }
+            }
+        }
+        let missing = Capture(kind: .file, originalFilename: "Missing original.html", title: "Missing original")
+        try await withPreview(store: store, capture: missing, opener: {}) { hosting, _ in
+            _ = try await find(hosting, id: "detail-preview")
+            try expect(!nodes(hosting).contains { $0.identifier == "html-file-show-original" },
+                       "HTML without an original does not advertise a dead opener")
+            try expect(nodes(hosting).contains { $0.textValue.contains("saved file is unavailable") || $0.label.contains("saved file is unavailable") },
+                       "Missing HTML distinguishes missing bytes from an unavailable visual preview")
+        }
+    }
+
     private static func run() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinDetailPreviewInteraction-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -711,6 +788,7 @@ import SwiftUI
         }
         let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
         let thumbnail = try png()
+        try await checkHTMLFallback(store: store, thumbnail: thumbnail)
         let image = try fixture(store: store, kind: .image, filename: "Synthetic preview.png", data: thumbnail)
         let document = try fixture(store: store, kind: .document, filename: "Synthetic document.rtf",
                                    data: Data("{\\rtf1 A synthetic document}".utf8), thumbnail: thumbnail)

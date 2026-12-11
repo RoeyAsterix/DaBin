@@ -23,7 +23,7 @@ struct NewCaptureMenuButton: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).fixedSize().focused($triggerFocused)
             .accessibilityLabel("New task or recording").accessibilityIdentifier("timeline-action-add")
-            .accessibilityHint("Opens New task, Voice recording and Auto Capture")
+            .accessibilityHint("Opens New task, Meeting assistant and Auto Capture")
             .disabled(state.isNavigationBlocked)
             .onHover { inside in
                 hoverTask?.cancel()
@@ -82,7 +82,7 @@ struct NewCaptureMenuButton: View {
             state.openNewTask()
         }
         if workspaceStyle == .classic { Divider().padding(.vertical, 3) }
-        menuItem("Voice recording", subtitle: "Mac audio and microphone", symbol: "ear", id: "new-menu-voice") {
+        menuItem("Meeting assistant", subtitle: "Record a meeting or voice memo", symbol: "ear", id: "new-menu-voice") {
             state.showVoiceRecording()
         }
         menuItem("Auto Capture", subtitle: "Clipboard and screenshot folder", symbol: "eye", id: "new-menu-auto-capture") {

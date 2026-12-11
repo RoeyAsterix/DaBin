@@ -38,11 +38,16 @@ struct TaskAttachmentsView: View {
             }
             if attachments.isEmpty {
                 Text("Drop files, images or captions anywhere in this task.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.vertical, 12)
-                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumCardWidth), spacing: 10)], alignment: .leading, spacing: 10) {
                     ForEach(attachments) { item in
+                        let googleFile = GoogleWorkspaceFile(capture: item)
+                        let hasFilenameTitle = CaptureCardPreviewPolicy.isFilenameTitle(item)
+                        let title = googleFile != nil && hasFilenameTitle
+                            ? CaptureCardPreviewPolicy.fallbackFilename(item) : CaptureCardPreviewPolicy.title(item)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 CaptionSelectionButton(state: state, captures: [item])
@@ -50,20 +55,29 @@ struct TaskAttachmentsView: View {
                                 CaptureControls(state: state, capture: item, includesRemoval: true)
                                     .daBinActionMenuStyle(iconOnly: true)
                             }
+                            if let googleFile {
+                                GoogleWorkspacePreview(store: state.store, capture: item, file: googleFile)
+                                    .frame(height: thumbnailHeight)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    .captureDragSource(state: state, capture: item)
+                            }
                             Button { state.openCapture(item.id) } label: {
                                 VStack(alignment: .leading, spacing: 7) {
-                                    Group {
-                                        if CaptureCardPreviewPolicy.hasMedia(item) {
-                                            CaptureCardThumbnail(store: state.store, capture: item)
-                                        } else {
-                                            CaptureThumbnail(store: state.store, capture: item)
-                                        }
-                                    }.frame(height: thumbnailHeight).clipShape(RoundedRectangle(cornerRadius: 9))
-                                    if !CaptureCardPreviewPolicy.isFilenameTitle(item) {
-                                        Text(CaptureCardPreviewPolicy.title(item)).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                    if googleFile == nil {
+                                        Group {
+                                            if CaptureCardPreviewPolicy.hasMedia(item) {
+                                                CaptureCardThumbnail(store: state.store, capture: item)
+                                            } else {
+                                                CaptureThumbnail(store: state.store, capture: item)
+                                            }
+                                        }.frame(height: CaptureCardPreviewPolicy.usesCompactFileFallback(item) ? nil : thumbnailHeight)
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    if googleFile != nil || !hasFilenameTitle {
+                                        Text(verbatim: title).font(.system(size: 12, weight: .medium)).lineLimit(2)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel("Open attachment \(CaptureCardPreviewPolicy.title(item))")
+                            }.buttonStyle(.plain).accessibilityLabel("Open attachment \(title)")
                                 .accessibilityIdentifier("task-open-attachment-" + item.id.uuidString)
                                 .captureDragSource(state: state, capture: item)
                             CaptureOriginalFolderButton(state: state, capture: item)
@@ -83,14 +97,7 @@ struct TaskAttachmentsView: View {
                     }
                 }
             }
-        }.padding(workspaceStyle.usesRoundedSurfaces ? 3 : 12).frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if workspaceStyle == .classic {
-                    RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.035))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(0.2),
-                            style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
-                }
-            }
+        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain).accessibilityLabel("Task attachments")
         }
     }

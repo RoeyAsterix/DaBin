@@ -1,24 +1,52 @@
-DaBin for Mac
-0.4.108 (189)
+DaBin 0.4.108 (282) · Local/private testing · 11 December 2026
 
-Keep a reference close enough to use it. Drop a proof, a link or a sentence on the little robot at the edge of your screen. Give it a project now, or come back to it after the call.
+1  Give it a project
+Choose the project name to create or switch projects. Paste, drop or add a file, link or note. Check the destination before saving.
 
-Catch the next copy
-Click the round Record button and choose Clipboard, a screenshot folder or both. When Auto Capture is running, the white eye sits on a red button. Click it to pause. For a meeting, choose + → Voice recording. A white ear appears while the Mac audio is being recorded. You can include your microphone, too.
+Keep the intended copy
+Saved copy means DaBin retained a file. Reference only does not. Approval records your choice; it does not create a saved copy.
 
-Give a file a next step
-Open the saved card, read its comments and turn it into a task. Keep the image or PDF attached. Add a deadline, leave a note below the description or start a focus timer. When you need the file somewhere else, drag the saved item into an app that accepts it.
+2  Use the compact actions
+Actions wrap together when the card narrows or text grows. Use the available icons for a saved copy, comments, a thread or a task. Open More for other commands.
 
-Pick up where you left off
-Click the colored project name to switch projects. Pin a reference to its shelf or write a formatted project note. Search for a phrase you remember, including words in supported documents and local voice transcripts. Day and Week let you browse by when an item was saved.
+Make a useful next step
+Open the task, add comments and plan a deadline or reminder. A focus timer is separate. Complete a task when the work is done; reopen it when needed.
 
-Bring in your reMarkable notebook
-Open the gear beside Search. At the bottom of Storage, choose a destination project and a local companion library or folder of exported PDFs. DaBin creates a PDF copy of each supported notebook. Sync now refreshes the existing card.
+3  Find it again
+Choose Search DaBin or press Command-K. Try words from a prompt, note, file or transcript, then narrow by project, date, source or type.
 
-Find your fit
-Choose Classic or Bubble under Appearance. Widen the workspace for longer project names and roomier menus. Drag the robot head to move DaBin to another display. Double-click the head to tuck the window away.
+Capture and protect
+Auto Capture starts off. Choose clipboard and/or a screenshot folder deliberately. Back up under Settings → Storage. The robot opens your workspace; choose its home in Settings → Buddy.
 
-Try the walkthrough
-With Auto Capture off or paused, click Start walkthrough in the footer. Follow the robot through a fictional project, replay a gesture or turn on narration. You can also start the tour in Settings → Access.
+Before recording
+Choose a named project, then + → Meeting assistant. The gear opens separate Recording options for audio, a short test, language, title and models. Close options, tell participants and Start recording. Add timestamped comments, then Stop & save. Find the meeting in Captions.
 
-DaBin is free, with no ads, subscriptions or in-app purchases. Captures, notes, recordings and search stay on your Mac. Optional website previews contact the sites you save. Optional English speech models download from Hugging Face and run on your Mac.
+Bring in saved project context
+In Recording options, choose Use project context on this Mac. Add an optional agenda, names and terminology, then Review project context. This reads only that project’s saved notes, earlier transcripts and items. During recording it also uses your latest comments. Source review needs no generative AI.
+
+Check the transcript
+Set up the chosen local speech assets explicitly. English uses optional downloaded models; Hebrew needs macOS 26+ and local speech/translation assets. Play timed passages and correct wording with the pencil.
+
+Choose AI deliberately
+For recaps, enable Settings → AI Tools → Use Apple Intelligence on a supported Mac with macOS 26+. It starts off unless you saved a choice. Turning it off cancels generation. Missing models never trigger cloud fallback.
+
+Review sources and actions
+In Recap → Context · On this Mac, inspect the saved background excerpts. Existing meetings stay transcript-only until enabled. Save changes and Refresh draft. Check decisions, clarify names and choose tasks; background is not a new commitment.
+
+1  Prepare a local source
+Use the reMarkable companion’s local notebook library, or export supported PDFs/images to a folder on this Mac. USB exports can provide an offline source. Unsupported page formats need a PDF export from the companion.
+
+2  Connect deliberately
+Open Settings → Storage → reMarkable notebooks. Choose the local library or export folder and grant access in the macOS picker. DaBin starts disconnected; it does not ask for your reMarkable account.
+
+3  Choose a project
+Select which notebooks to import and their destination in DaBin. Check the title and pages of the saved PDF copy. You can keep it with project resources, attach it to a task and add comments.
+
+4  Keep the source separate
+DaBin watches the chosen folder while connected and refreshes its own PDF copies. It does not write to the source notebooks or send their content to a server. The companion’s own tablet/cloud synchronization uses reMarkable’s service and settings.
+
+5  Find and check the copy
+Search by the notebook title or available recognized text. Handwriting recognition can be incomplete. Review the page itself before relying on recognized wording; a saved notebook copy is separate from the original.
+
+6  Disconnect or back up
+Disconnect in Settings to stop watching and remove the saved folder grant. Imported copies stay in DaBin until you remove them. Deleting a source notebook does not delete its saved DaBin copy. Archive backups include saved copies, but not the folder grant; reconnect deliberately after restore.

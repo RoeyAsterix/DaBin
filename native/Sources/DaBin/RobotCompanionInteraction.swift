@@ -17,7 +17,10 @@ struct RobotCompanionEncounter {
     private var lastNear: TimeInterval?
     private var lastUpdate: TimeInterval?
 
-    mutating func reset() { self = Self() }
+    mutating func reset(revealed: Bool = false) {
+        self = Self()
+        if revealed { progress = 1 }
+    }
 
     mutating func update(proximity: CGFloat?, pointer: CGPoint, at time: TimeInterval,
                          expressionOnly: Bool = false) -> Snapshot {

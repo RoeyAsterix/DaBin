@@ -350,7 +350,7 @@ struct ProjectPickerPanel: View {
                                     symbol: choice.all ? "square.stack.3d.up" : choice.project == nil ? "tray" : "folder",
                                     colorHex: choice.project.flatMap { workspace.projectColorHex(for: $0) }
                                         ?? choice.project.map { _ in WorkspaceStore.defaultProjectColorHex },
-                                    select: { select(choice) },
+                                    select: { select(id: choice.id) },
                                     editColor: choice.project.map { project in
                                         { beginEditingColor(.existing(project)) }
                                     },
@@ -416,12 +416,13 @@ struct ProjectPickerPanel: View {
                 }.buttonStyle(DaBinMenuRowButtonStyle(grouped: bubble)).accessibilityIdentifier("project-picker-new")
                 if showsImport {
                     Button {
-                        let request: AIWorkSyncController.ProjectPickerRequest = state.route == .settings ? .settings : .projects
+                        let request: AIWorkSyncController.ProjectPickerRequest = selectedProject.map { .project($0) }
+                            ?? (state.route == .settings ? .settings : .projects)
                         onDismiss()
                         state.showSettings()
                         if state.route == .settings { state.aiWorkSync.projectPickerRequest = request }
                     } label: {
-                        Label("Import from Codex…", systemImage: "square.and.arrow.down")
+                        Label("Choose Codex chats…", systemImage: "bubble.left.and.bubble.right")
                             .padding(.horizontal, bubble ? 10 : 0)
                             .frame(maxWidth: .infinity, minHeight: bubble ? 29 : 36, alignment: .leading)
                     }.buttonStyle(DaBinMenuRowButtonStyle(grouped: bubble))
@@ -464,7 +465,7 @@ struct ProjectPickerPanel: View {
             }
             .onAppear { field = creating ? .name : .search; highlighted = choices.first(where: { $0.all ? allSelected : !allSelected && $0.project == selectedProject })?.id ?? choices.first?.id }
             .onDisappear { keyboardHighlight = nil }
-            .onChange(of: query) { _, _ in keyboardHighlight = nil; highlighted = choices.first?.id }
+            .onChange(of: query) { _, _ in error = nil; keyboardHighlight = nil; highlighted = choices.first?.id }
             .onMoveCommand { direction in
                 guard editingColor == nil, !creating, direction == .up || direction == .down, !choices.isEmpty else { return }
                 moveHighlight(direction == .down ? 1 : -1)
@@ -551,16 +552,24 @@ struct ProjectPickerPanel: View {
     }
 
     private func moveHighlight(_ step: Int) {
-        guard !creating, !choices.isEmpty else { return }
-        let index = choices.firstIndex(where: { $0.id == highlighted }) ?? 0
-        let id = choices[min(choices.count - 1, max(0, index + step))].id
+        let visible = choices
+        guard !creating, !visible.isEmpty else { return }
+        let index = visible.firstIndex(where: { $0.id == highlighted }) ?? (step > 0 ? -1 : visible.count)
+        let id = visible[min(visible.count - 1, max(0, index + step))].id
+        error = nil
         highlighted = id
         keyboardHighlight = id
     }
     private func selectHighlighted() {
-        if let choice = choices.first(where: { $0.id == highlighted }) ?? choices.first { select(choice) }
+        guard let highlighted else { return }
+        select(id: highlighted)
     }
-    private func select(_ choice: Choice) {
+    private func select(id: String) {
+        // The list can change while it is open. File only to the exact row the user chose.
+        guard let choice = choices.first(where: { $0.id == id }) else {
+            error = "That project is no longer available. Choose another project."
+            return
+        }
         do { try validateSelection(); try onSelect(choice.project, choice.all); onDismiss() }
         catch { self.error = error.localizedDescription }
     }

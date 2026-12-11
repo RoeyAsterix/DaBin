@@ -7,7 +7,17 @@ import SwiftUI
 struct VoiceCaptionThumbnail: View {
     let metadata: VoiceCaptionMetadata
     @Environment(\.daBinAccent) private var accent
-    private var excerpt: String { String(metadata.searchableText.prefix(220)).trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var excerpt: String {
+        let summary = metadata.meeting?.recapNeedsRefresh == true ? nil : metadata.meeting?.recap?.summary
+        let text = summary.flatMap { $0.isEmpty ? nil : $0 } ?? metadata.searchableText
+        return String(text.prefix(220)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var durationAndActions: String {
+        guard metadata.meeting?.recapNeedsRefresh != true, let count = metadata.meeting?.recap?.followUps.count, count > 0
+            else { return metadata.durationLabel }
+        return metadata.durationLabel + (count == 1 ? " · 1 action" : " · \(count) actions")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -15,8 +25,8 @@ struct VoiceCaptionThumbnail: View {
                 Image(systemName: "waveform").font(.system(size: 28, weight: .medium))
                     .foregroundStyle(accent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Voice recording").font(.system(size: 13, weight: .semibold))
-                    Text(metadata.durationLabel).font(.system(size: 12, design: .monospaced))
+                    Text(metadata.meeting == nil ? "Voice recording" : "Meeting").font(.system(size: 13, weight: .semibold))
+                    Text(durationAndActions).font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -90,6 +100,11 @@ final class VoiceCaptionPlaybackController: ObservableObject {
         self.duration = Self.boundedDuration(duration)
         position = 0
         errorMessage = nil
+    }
+
+    func play(from seconds: Double, resolveURL: () -> URL?) {
+        seek(to: seconds)
+        if !playbackRequested { togglePlayback(resolveURL: resolveURL) }
     }
 
     func togglePlayback(resolveURL: () -> URL?) {
@@ -211,21 +226,40 @@ final class VoiceCaptionPlaybackController: ObservableObject {
     }
 }
 
+/// Retain one player across transcript, recap and inspector navigation. Only
+/// the transport and the visible speaking indicators observe its running clock.
+@MainActor
+final class VoicePlaybackSession: ObservableObject {
+    lazy var player = VoiceCaptionPlaybackController()
+}
+
 @MainActor
 struct VoiceCaptionPlaybackView: View {
     @ObservedObject var store: CaptureStore
     let capture: Capture
-    @StateObject private var playback = VoiceCaptionPlaybackController()
+    @StateObject private var playback: VoiceCaptionPlaybackController
     @Environment(\.daBinAccent) private var accent
 
+    private let compact: Bool
+
+    init(store: CaptureStore, capture: Capture, playback: VoiceCaptionPlaybackController? = nil,
+         compact: Bool = false) {
+        self.compact = compact
+        self.store = store
+        self.capture = capture
+        _playback = StateObject(wrappedValue: playback ?? VoiceCaptionPlaybackController())
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "waveform").foregroundStyle(accent).accessibilityHidden(true)
-                Text("Voice recording").font(.system(size: 14, weight: .semibold))
-                Spacer(minLength: 8)
-                Text(capture.voiceMetadata?.durationLabel ?? "0:00")
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: compact ? 5 : 12) {
+            if !compact {
+                HStack(spacing: 10) {
+                    Image(systemName: "waveform").foregroundStyle(accent).accessibilityHidden(true)
+                    Text("Voice recording").font(.system(size: 14, weight: .semibold))
+                    Spacer(minLength: 8)
+                    Text(capture.voiceMetadata?.durationLabel ?? "0:00")
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                }
             }
             HStack(spacing: 12) {
                 Button {
@@ -235,21 +269,28 @@ struct VoiceCaptionPlaybackView: View {
                         .font(.system(size: 15, weight: .semibold)).frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
-                .background(accent.opacity(0.12), in: Circle())
-                .foregroundStyle(accent)
+                .background(compact ? Palette.bubbleTab : accent.opacity(0.12), in: Circle())
+                .foregroundStyle(compact ? Palette.bubbleTabLabel : accent)
                 .accessibilityLabel(playback.playbackRequested ? "Pause recording playback" : "Play recording")
                 .accessibilityIdentifier("voice-playback-toggle")
-                VStack(spacing: 4) {
+                VStack(spacing: compact ? 1 : 4) {
                     Slider(value: Binding(get: { playback.position }, set: { playback.seek(to: $0) }),
                            in: 0...max(0.001, playback.duration), onEditingChanged: playback.setSeeking)
                         .disabled(playback.duration <= 0)
+                        .tint(accent)
                         .accessibilityLabel("Recording playback position")
                         .accessibilityValue(VoiceCaptionMetadata.clock(playback.position))
                         .accessibilityIdentifier("voice-playback-position")
                     HStack {
-                        Text(VoiceCaptionMetadata.clock(playback.position))
+                        Text(VoiceCaptionMetadata.clock(playback.position)).fixedSize()
                         Spacer(minLength: 4)
-                        Text(VoiceCaptionMetadata.clock(playback.duration))
+                        if compact {
+                            Text(captureReceiptText(capture, includeWeekday: false))
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
+                            Spacer(minLength: 4)
+                        }
+                        Text(VoiceCaptionMetadata.clock(playback.duration)).fixedSize()
                     }
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
@@ -264,9 +305,12 @@ struct VoiceCaptionPlaybackView: View {
                     .accessibilityIdentifier("voice-playback-error")
             }
         }
-        .padding(14)
+        .padding(.horizontal, compact ? 11 : 14).padding(.vertical, compact ? 8 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+        .background(accent.opacity(compact ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            if compact { RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(0.18)).allowsHitTesting(false) }
+        }
         .onAppear { prepare() }
         .onChange(of: capture.id) { _, _ in prepare() }
         .onDisappear { playback.dispose() }

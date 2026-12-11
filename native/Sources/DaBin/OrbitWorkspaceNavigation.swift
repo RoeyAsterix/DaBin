@@ -32,14 +32,17 @@ enum OrbitWorkspaceTab: CaseIterable, Identifiable {
 /// Give the editable search field and project picker stable native identities
 /// as the available width changes, including when an AI side reader opens.
 struct OrbitQueryRow: Layout {
-    static func pickerWidth(for width: CGFloat) -> CGFloat {
-        min(260, max(0, width * 0.40))
+    var minimumSearchWidth: CGFloat
+    private func pickerWidth(for width: CGFloat) -> CGFloat {
+        let available = max(0, width)
+        let searchAllowance = max(available * 0.28, available - spacing - minimumSearchWidth)
+        return min(260, available * 0.40, searchAllowance)
     }
     private let spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 380
-        let picker = Self.pickerWidth(for: width)
+        let picker = pickerWidth(for: width)
         guard subviews.count == 2 else { return CGSize(width: width, height: 32) }
         let first = subviews[0].sizeThatFits(.init(width: picker, height: nil))
         let second = subviews[1].sizeThatFits(.init(width: max(0, width - picker - spacing), height: nil))
@@ -48,7 +51,7 @@ struct OrbitQueryRow: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
-        let picker = Self.pickerWidth(for: bounds.width)
+        let picker = pickerWidth(for: bounds.width)
         subviews[0].place(at: .init(x: bounds.minX, y: bounds.midY), anchor: .leading,
                           proposal: .init(width: picker, height: bounds.height))
         subviews[1].place(at: .init(x: bounds.minX + picker + spacing, y: bounds.midY), anchor: .leading,
@@ -57,6 +60,7 @@ struct OrbitQueryRow: Layout {
 }
 
 struct OrbitSectionTabs<Trailing: View>: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.daBinAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: OrbitWorkspaceTab?
@@ -68,17 +72,22 @@ struct OrbitSectionTabs<Trailing: View>: View {
         HStack(spacing: 3) {
             ForEach(OrbitWorkspaceTab.allCases) { tab in
                 let active = tab == selected
+                let activeInk = style == .devin ? Palette.foreground : accent
                 Button { activate(tab) } label: {
                     ViewThatFits(in: .horizontal) {
-                        Label(tab.title, systemImage: tab.symbol).fixedSize()
+                        Label {
+                            Text(tab.title)
+                        } icon: {
+                            Image(systemName: tab.symbol).daBinSymbolInk(active ? activeInk : Palette.muted)
+                        }.fixedSize()
                         Text(tab.title).lineLimit(1)
                     }
                     .daBinFont(12, weight: active ? .semibold : .medium)
                     .frame(maxWidth: .infinity, minHeight: 28)
-                    .foregroundStyle(active ? accent : Palette.muted)
-                    .background(active ? accent.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                    .foregroundStyle(active ? activeInk : Palette.muted)
+                    .background(active && style != .devin ? accent.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                     .overlay(alignment: .bottom) {
-                        if active { Capsule().fill(accent).frame(height: 2).padding(.horizontal, 4) }
+                        if active { Capsule().fill(style == .devin ? Palette.devTabIndicator : accent).frame(height: 2).padding(.horizontal, 4) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -109,45 +118,79 @@ struct OrbitSectionTabs<Trailing: View>: View {
     }
 }
 
+/// Dates and filters share a row whenever the filters' compact icons fit.
+/// Measure that minimum before wrapping, rather than wrapping the entire
+/// filter group just because its optional text labels exceed the space.
+/// The group stays intact, so AI options can never become an orphan row.
+struct OrbitCaptionToolbarLayout: Layout {
+    var spacing: CGFloat = 3
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        guard subviews.count == 2 else {
+            return subviews.map { CGRect(origin: .zero, size: $0.sizeThatFits(.init(width: width, height: nil))) }
+        }
+        let dates = subviews[0].sizeThatFits(.unspecified)
+        let minimumFilters = subviews[1].sizeThatFits(.init(width: 0, height: nil))
+        let remaining = width - dates.width - spacing
+        if remaining >= minimumFilters.width {
+            let filters = subviews[1].sizeThatFits(.init(width: remaining, height: nil))
+            let height = max(dates.height, filters.height)
+            return [CGRect(x: 0, y: (height - dates.height) / 2, width: dates.width, height: dates.height),
+                    CGRect(x: dates.width + spacing, y: (height - filters.height) / 2,
+                           width: filters.width, height: filters.height)]
+        }
+        let filters = subviews[1].sizeThatFits(.init(width: width, height: nil))
+        return [CGRect(origin: .zero, size: dates),
+                CGRect(x: 0, y: dates.height + spacing, width: filters.width, height: filters.height)]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil }
+            ?? subviews.reduce(CGFloat(0)) { $0 + $1.sizeThatFits(.unspecified).width } + spacing
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, frame) in frames(width: bounds.width, subviews: subviews).enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                                 anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
 struct OrbitCaptureFilters: View {
-    @Environment(\.daBinAccent) private var accent
     @Binding var selection: CaptureFilter
     let aiActive: Bool
     let toggleAI: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) { controls }.fixedSize(horizontal: true, vertical: false)
-            // The entire list remains reachable with keyboard and horizontal scrolling
-            // at increased text sizes. The leading file filters stay in place.
-            ScrollView(.horizontal) { HStack(spacing: 2) { controls } }
-                .scrollIndicators(.automatic)
-        }
+        // Each button retains its identity as labels yield to icons, keeping
+        // every type available in one row at compact widths.
+        HStack(spacing: 2) { controls }
         .accessibilityElement(children: .contain).accessibilityLabel("Capture filters")
         .daBinTutorialAnchor(.captureFilters)
     }
 
     @ViewBuilder private var controls: some View {
         ForEach(CaptureFilter.orbitTypes) { filter in
-            chip(filter.title, active: filter == selection, id: "capture-filter-\(filter.rawValue)", helpID: "filter-tooltip-\(filter.rawValue)") {
+            chip(filter.title, symbol: filter.buddySymbol, active: filter == selection, id: "capture-filter-\(filter.rawValue)", helpID: "filter-tooltip-\(filter.rawValue)") {
                 selection = filter.toggled(from: selection)
             }
         }
         if selection == .media || selection == .tasks {
-            chip(selection.title, active: true, id: "capture-filter-\(selection.rawValue)", helpID: "filter-tooltip-\(selection.rawValue)") { selection = .all }
+            chip(selection.title, symbol: selection.buddySymbol, active: true, id: "capture-filter-\(selection.rawValue)", helpID: "filter-tooltip-\(selection.rawValue)") { selection = .all }
         }
-        chip("AI", active: aiActive, id: "capture-filter-ai", helpID: "filter-tooltip-ai", perform: toggleAI)
+        chip("AI", symbol: "sparkles", active: aiActive, id: "capture-filter-ai", helpID: "filter-tooltip-ai", perform: toggleAI)
     }
 
-    private func chip(_ title: String, active: Bool, id: String, helpID: String, perform: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, symbol: String, active: Bool, id: String, helpID: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Text(title).daBinFont(11, weight: active ? .bold : .medium).fixedSize()
-                .padding(.horizontal, 6).frame(minHeight: 25)
-                .foregroundStyle(active ? accent : Palette.muted)
-                .background(active ? accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
+            ViewThatFits(in: .horizontal) {
+                Text(title).fixedSize()
+                Image(systemName: symbol).frame(width: 14, height: 14)
+            }
         }
-        .buttonStyle(.plain).accessibilityLabel(title)
+        .buttonStyle(DaBinActionButtonStyle(selected: active, compact: true, toolbar: true)).accessibilityLabel(title)
         .accessibilityAddTraits(active ? .isSelected : []).accessibilityIdentifier(id)
         .buddyHelp(title, id: helpID)
     }

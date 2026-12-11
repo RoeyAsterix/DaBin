@@ -18,7 +18,8 @@ struct ScratchpadView: View {
     @State private var pendingDeletion: WorkspaceScratchpad?
     @State private var drawingPresented = false
     @State private var linkPresented = false
-    @State private var link = "https://"
+    @State private var link = ""
+    @FocusState private var linkFocused: Bool
     @State private var savingCopy = false
     @State private var saveGeneration = UUID()
 
@@ -28,7 +29,7 @@ struct ScratchpadView: View {
     }
     private var note: WorkspaceScratchpad { workspace.scratchpadNote(project: project) }
     private var text: String { note.text }
-    private var pending: Bool { workspace.pendingScratchpads[WorkspaceSnapshot.projectKey(project)] != nil }
+    private var pending: Bool { workspace.pendingScratchpadNotes[WorkspaceSnapshot.projectKey(project)] != nil }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -111,6 +112,43 @@ struct ScratchpadView: View {
         } message: { _ in Text("The notes move to Recently Deleted, where you can restore them.") }
     }
 
+    private var linkEditor: some View {
+        let destination = ScratchpadLinkDestination.url(for: link)
+        let isEmpty = link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Add a link").font(.headline)
+            TextField("https://example.com", text: $link)
+                .textFieldStyle(.roundedBorder).focused($linkFocused)
+                .accessibilityLabel("Link address").accessibilityIdentifier("note-link-address")
+                .onSubmit(addLink)
+            Text(verbatim: isEmpty || destination != nil
+                ? "Use a website address or a mailto: email link."
+                : "Enter a complete http:// or https:// address, or mailto:name@example.com.")
+                .font(.system(size: 12)).foregroundStyle(isEmpty || destination != nil ? Palette.muted : Palette.task)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("note-link-guidance")
+            HStack(spacing: 8) {
+                Button("Cancel") { linkPresented = false }
+                    .keyboardShortcut(.cancelAction)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
+                    .accessibilityIdentifier("note-link-cancel")
+                Spacer(minLength: 4)
+                Button("Add link", action: addLink)
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                    .disabled(destination == nil).accessibilityIdentifier("note-link-add")
+            }
+        }.padding(14).frame(width: 286)
+            .onAppear { linkFocused = true }
+    }
+
+    private func addLink() {
+        guard let url = ScratchpadLinkDestination.url(for: link) else { return }
+        if editor.hasSelection { editor.apply([.link: url]) }
+        else if !editor.insert(NSAttributedString(string: link.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                  attributes: [.link: url])) { return }
+        linkPresented = false
+    }
+
     private var formattingToolbar: some View {
         HStack(spacing: 4) {
             ScrollView(.horizontal, showsIndicators: true) {
@@ -152,18 +190,8 @@ struct ScratchpadView: View {
                         DaBinMenuAction("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
                     } label: { Image(systemName: "paintpalette").frame(width: 30, height: 32) }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text color and highlight")
-                    tool("link", "Add link", "note-link") { linkPresented = true }
-                        .daBinPopover(isPresented: $linkPresented) {
-                            HStack { TextField("https://", text: $link).frame(width: 220)
-                                Button("Add") {
-                                    if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                                        if editor.hasSelection { editor.apply([.link: url]) }
-                                        else { editor.insert(NSAttributedString(string: link, attributes: [.link: url])) }
-                                        linkPresented = false
-                                    }
-                                }
-                            }.padding(12)
-                        }
+                    tool("link", "Add link", "note-link") { link = ""; linkPresented = true }
+                        .daBinPopover(isPresented: $linkPresented) { linkEditor }
                     tool("photo.badge.plus", "Add images or files", "note-add-attachment") { editor.attachFiles() }
                     tool("pencil.tip.crop.circle", "Draw", "note-draw") { drawingPresented = true }
                 }
@@ -247,5 +275,28 @@ struct ScratchpadView: View {
                 else { state.reportFailure(error.localizedDescription) }
             }
         }
+    }
+}
+
+
+/// A note link needs a real destination, not just a URL scheme. Validation is
+/// local and never opens a website or checks whether an address exists.
+enum ScratchpadLinkDestination {
+    static func url(for value: String) -> URL? {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty,
+              text.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+              let components = URLComponents(string: text),
+              let scheme = components.scheme?.lowercased() else { return nil }
+        switch scheme {
+        case "http", "https":
+            guard let host = components.host, !host.isEmpty,
+                  host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else { return nil }
+        case "mailto":
+            let parts = components.path.split(separator: "@", omittingEmptySubsequences: false)
+            guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
+        default: return nil
+        }
+        return components.url
     }
 }

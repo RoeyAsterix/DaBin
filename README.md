@@ -1,5 +1,13 @@
 # DaBin
 
+**Current local build: 0.4.108 (282), 11 December 2026.** Project and file cards use compact wrapping icon actions, consistent type and aligned metadata. Meeting assistant keeps its robot recorder and comments visible; audio, language, agenda and context options open from the gear in a separate popover.
+
+Context retrieval reads only the selected named project's saved archive. Transcription, embeddings and AI processing stay on the Mac. Apple Intelligence requires a supported Mac, macOS 26 or later and **Settings → AI Tools → Use Apple Intelligence**; it starts off unless you previously chose a setting. Turning it off cancels generation and rejects late results. Missing local models never trigger a cloud fallback.
+
+Build 282 is a verified local/private testing build. This source and documentation update does not establish an App Store submission, TestFlight upload or new downloadable binary. Historical release packets retain their original build and qualification status.
+
+[Mac guide](docs/guide/index.html) · [Quick guide (PDF)](docs/DaBin-Quick-Guide.pdf) · [reMarkable guide (PDF)](docs/DaBin-reMarkable-Quick-Guide.pdf) · [Build 282 notes](docs/RELEASE_NOTES_0.4.108_282.md)
+
 **Build 227 brings Orbit lines to ordinary project cards.** Continuous curved rails connect each project header to its visible image, text and task cards, with a separate lane for exact AI prompt/file links. [Native views and verification](docs/qa/project-lines-227-2026-12-01/REPORT.md).
 
 **Build 226 makes AI-file relationships visible and task controls consistent.** Connected file threads keep the exact producing prompt beside its outputs in Projects and the AI reader. Task actions share one control family across comments, planning, focus, reminders and attachments. [UI and delivery checks](docs/qa/ui-connections-226-2026-12-01/REPORT.md).

@@ -66,59 +66,69 @@ struct WorkspaceItemCard: View {
     }
 
     @ViewBuilder private func itemActions(includesRemoval: Bool, includesCardButtons: Bool) -> some View {
-        DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCaptureDetails(capture.id) }
-        if includesCardButtons {
-            DaBinMenuAction("Copy", systemImage: "doc.on.doc") { copy() }
-        }
-        if WorkspaceQuery.plainText(capture) != nil {
-            DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
-                do { try WorkspaceClipboard.copyPlainText(capture); markCopied(); state.status = AppStatusMessage(text: "Plain text copied. Paste it into your working app.", severity: .success) }
-                catch { state.reportFailure(error.localizedDescription) }
-            }
-            DaBinMenuAction(alias == nil ? "Save as snippet…" : "Rename snippet…", systemImage: "text.badge.star") {
-                snippetName = alias ?? String(capture.title.prefix(60))
-                snippetError = nil
-                namingSnippet = true
-            }
-        }
-        if alias != nil {
-            DaBinMenuAction("Remove snippet name", systemImage: "text.badge.minus") {
-                do { try workspace.setSnippetName(nil, for: capture.id) }
-                catch { state.reportFailure(error.localizedDescription) }
-            }
-        }
-        if capture.isTask { CaptureTaskFocusMenuItems(state: state, capture: capture) }
-        CaptureReturnToInboxMenuItem(state: state, capture: capture)
-        if includesCardButtons {
-            DaBinMenuAction(onShelf ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: onShelf ? "tray" : "tray.and.arrow.down") { toggleShelf() }
-        }
-        if !capture.isTask {
+        CaptureActionMenuLayout(captureID: capture.id) {
             if includesCardButtons {
-                DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
+                DaBinMenuAction("Copy", systemImage: "doc.on.doc") { copy() }
             }
-            if capture.parentTaskID == nil { TaskAttachmentMenu(state: state, capture: capture) }
-        }
-        if hasFile || capture.kind == .link {
-            Divider()
-            DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
-        }
-        if hasFile {
-            DaBinMenuAction("Reveal saved file", systemImage: "folder") {
-                guard let url = state.store.managedURL(for: capture) else { state.reportFailure("The saved original is unavailable. Your capture details are still kept."); return }
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+            if capture.isTask {
+                DaBinMenuAction(capture.isCompleted ? "Mark incomplete" : "Complete task", systemImage: "checkmark.circle") { state.toggleTaskCompletion(capture) }
+            } else if includesCardButtons {
+                DaBinMenuAction("Make task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
             }
-            DaBinMenuAction("Copy saved file path", systemImage: "link") {
-                do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); markCopied() }
-                catch { state.reportFailure(error.localizedDescription) }
+        } editing: {
+            DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
+            DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
+            if capture.isTask {
+                CaptureTaskFocusMenuItems(state: state, capture: capture)
+            } else if capture.parentTaskID == nil {
+                TaskAttachmentMenu(state: state, capture: capture)
             }
-        }
-        Divider()
-        DaBinMenuAction(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
-        DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
-        DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
-        DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
-        if includesRemoval {
-            DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+        } organizing: {
+            CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            if includesCardButtons {
+                DaBinMenuAction(onShelf ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: onShelf ? "tray" : "tray.and.arrow.down") { toggleShelf() }
+            }
+            if WorkspaceQuery.plainText(capture) != nil {
+                DaBinMenuAction(alias == nil ? "Save as snippet…" : "Rename snippet…", systemImage: "text.badge.star") {
+                    snippetName = alias ?? String(capture.title.prefix(60))
+                    snippetError = nil
+                    namingSnippet = true
+                }
+            }
+            if alias != nil {
+                DaBinMenuAction("Remove snippet name", systemImage: "text.badge.minus") {
+                    do { try workspace.setSnippetName(nil, for: capture.id) }
+                    catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+            DaBinMenuAction(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
+        } files: {
+            DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCaptureDetails(capture.id) }
+            if hasFile || capture.kind == .link {
+                DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+            }
+            if hasFile {
+                DaBinMenuAction("Reveal saved file", systemImage: "folder") {
+                    guard let url = state.store.managedURL(for: capture) else { state.reportFailure("The saved original is unavailable. Your capture details are still kept."); return }
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+                DaBinMenuAction("Copy saved file path", systemImage: "link") {
+                    do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); markCopied() }
+                    catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+            if WorkspaceQuery.plainText(capture) != nil {
+                DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
+                    do { try WorkspaceClipboard.copyPlainText(capture); markCopied(); state.status = AppStatusMessage(text: "Plain text copied. Paste it into your working app.", severity: .success) }
+                    catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+            DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
+        } removal: {
+            if includesRemoval {
+                Divider()
+                DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+            }
         }
     }
 

@@ -192,6 +192,9 @@ private struct CollectionPreviewCell: View {
     }
     private var fallbackText: String {
         if capture.hasCustomTitle { return capture.title }
+        if CaptureCardPreviewPolicy.usesCompactFileFallback(capture) {
+            return capture.aiWork?.cardPrompt ?? CaptureCardPreviewPolicy.fallbackFilename(capture)
+        }
         let excerpt = CaptureCardPreviewPolicy.contentText(capture, limit: 600)
         return excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt
     }
@@ -209,6 +212,8 @@ private struct CollectionPreviewCell: View {
                             thumbnailCaption
                         }
                     }
+            } else if let file = GoogleWorkspaceFile(capture: capture) {
+                GoogleWorkspacePreviewLabel(store: store, capture: capture, file: file, compact: small)
             } else {
                 fallback
             }
@@ -258,7 +263,7 @@ private struct CollectionPreviewCell: View {
                     Image(systemName: kindSymbol(capture.kind))
                         .font(.system(size: zoom.fontSize(small ? 11 : 16), weight: .medium))
                     if !small {
-                        Text(captureTypeLabel(capture.kind))
+                        Text(CaptureCardPreviewPolicy.usesCompactFileFallback(capture) ? "HTML webpage" : captureTypeLabel(capture.kind))
                             .font(.system(size: zoom.fontSize(9), weight: .semibold)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -268,7 +273,7 @@ private struct CollectionPreviewCell: View {
                     .font(.system(size: zoom.fontSize(small ? 10 : 13)))
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(small ? 3 : 5)
-                if let filename = capture.originalFilename, !filename.isEmpty, !small {
+                if let filename = capture.originalFilename, !filename.isEmpty, filename != fallbackText, !small {
                     Text(filename).font(.system(size: zoom.fontSize(9))).foregroundStyle(Palette.muted)
                         .lineLimit(1).truncationMode(.middle)
                 }

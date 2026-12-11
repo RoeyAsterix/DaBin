@@ -39,6 +39,12 @@ import PDFKit
         ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"]
             .flatMap { value($0) as? [Any] ?? [] } + ((object as? NSView)?.subviews ?? [])
     }
+    var isEnabled: Bool {
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        guard object.responds(to: selector) else { return false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     func press() -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformPress")
         guard object.responds(to: selector) else { return false }
@@ -139,7 +145,7 @@ import PDFKit
     private static func type(_ value: String, window: NSWindow, command: Bool = false) {
         let codes: [Character: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
             "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-            "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, " ": 49]
+            "o": 31, "u": 32, "i": 34, "p": 35, "\r": 36, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, " ": 49]
         for character in value {
             let text = String(character)
             for kind in [NSEvent.EventType.keyDown, .keyUp] {
@@ -187,6 +193,69 @@ import PDFKit
             window.sendEvent(remaining)
         }
     }
+    private static func checkLinkDestinations() throws {
+        for invalid in ["", "https://", "http:", "https:///notes", "https://bad host.example", "mailto:",
+                        "mailto:missing-at", "mailto:@example.com", "mailto:name@", "file:///tmp/private", "javascript:alert(1)"] {
+            try expect(ScratchpadLinkDestination.url(for: invalid) == nil,
+                       "Incomplete or unsupported link \(invalid.debugDescription) cannot enter the note")
+        }
+        for valid in ["https://example.invalid/notes?meeting=one#next", "http://localhost:8080/notes",
+                      "mailto:notes@example.invalid?subject=Meeting", "  https://example.invalid/notes  "] {
+            try expect(ScratchpadLinkDestination.url(for: valid) != nil,
+                       "Complete website and mail links remain supported, including outer whitespace")
+        }
+    }
+
+    private static func checkLinkComposer(host: NSView, window: NSWindow, editor: RichNoteTextView,
+                                          state: AppState, project: String) async throws {
+        editor.setSelectedRange(NSRange(location: 0, length: 5))
+        try await press("note-link", root: host)
+        guard let panel = NSApp.windows.first(where: { candidate in
+            candidate.isVisible && candidate.contentView.map { nodes($0).contains { $0.id == "note-link-add" } } == true
+        }), let root = panel.contentView else {
+            throw NSError(domain: "RichNoteEditorTests", code: -9,
+                          userInfo: [NSLocalizedDescriptionKey: "The actual notes link editor is reachable"])
+        }
+        try await settle(root)
+        guard let add = nodes(root).first(where: { $0.id == "note-link-add" }) else {
+            throw NSError(domain: "RichNoteEditorTests", code: -10)
+        }
+        try expect(!add.isEnabled, "An empty link cannot be added")
+        type("https://", window: panel); try await settle(root)
+        try expect(nodes(root).first(where: { $0.id == "note-link-add" })?.isEnabled == false,
+                   "Typing only a scheme keeps Add link disabled")
+        try expect(editor.string == "Hello notes" && editor.attributedString().attribute(.link, at: 0, effectiveRange: nil) == nil,
+                   "An invalid link leaves the saved note and selected text unchanged")
+        try expect(nodes(root).contains { $0.id == "note-link-guidance" }, "Invalid input has visible guidance")
+        try expect(!nodes(root).contains { $0.value("accessibilityRole") as? String == NSAccessibility.Role.link.rawValue },
+                   "Invalid-address guidance is plain text; its example cannot open an email app or website")
+        type("\r", window: panel); try await settle(root)
+        try expect(panel.isVisible && nodes(root).contains { $0.id == "note-link-add" },
+                   "Return on an incomplete address leaves the editor open for correction")
+        if let output = ProcessInfo.processInfo.environment["DABIN_NOTE_QA_OUTPUT"],
+           let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
+            let directory = URL(fileURLWithPath: output, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("notes-invalid-link.png"))
+        }
+        type("a", window: panel, command: true); type("https://example.invalid/meeting", window: panel)
+        try await settle(root)
+        try expect(nodes(root).first(where: { $0.id == "note-link-add" })?.isEnabled == true,
+                   "A complete address enables the same action")
+        try await press("note-link-add", root: root); try await settle(host, milliseconds: 650)
+        try expect(editor.string == "Hello notes"
+            && (editor.attributedString().attribute(.link, at: 0, effectiveRange: nil) as? URL)?.absoluteString == "https://example.invalid/meeting",
+                   "The real Add link action formats the retained selection without replacing its words")
+        let note = state.workspace.scratchpadNote(project: project)
+        let saved = RichNoteDocument.decode(note.richTextRTFD, fallback: note.text)
+        try expect((saved.attribute(.link, at: 0, effectiveRange: nil) as? URL)?.absoluteString == "https://example.invalid/meeting",
+                   "The valid destination is retained in autosaved rich text")
+        try await press("note-undo", root: host)
+        try expect(editor.string == "Hello notes" && editor.attributedString().attribute(.link, at: 0, effectiveRange: nil) == nil,
+                   "Native Undo removes the link without losing selected text")
+    }
+
     private static func checkBatchAdmission(root: URL) throws {
         let session = RichNoteEditorSession(), editor = RichNoteTextView()
         editor.isRichText = true; editor.session = session; editor.delegate = session
@@ -234,6 +303,7 @@ import PDFKit
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
         try checkBatchAdmission(root: root)
+        try checkLinkDestinations()
         let previews = PreviewService(store: store, defaults: defaults)
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
             pasteboardProvider: { fatalError("Note QA must not read the general clipboard") }, sourceApplicationProvider: { nil })
@@ -266,6 +336,7 @@ import PDFKit
         try expect(descendants(host).contains(where: { $0 === editor }), "Autosave does not replace the focused editor")
         try expect(WorkspaceStore(root: root).scratchpad(project: project) == "Hello notes", "Coalesced autosave survives reopening")
         fputs("CHECKPOINT: initial typing saved\n", stderr)
+        try await checkLinkComposer(host: host, window: window, editor: editor, state: state, project: project)
         try checkRecoveryActions(root: host, window: window)
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         try await press("note-bold", root: host)

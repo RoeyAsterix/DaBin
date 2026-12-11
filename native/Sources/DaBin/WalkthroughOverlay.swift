@@ -73,6 +73,9 @@ struct DaBinTutorialOverlay: View {
                 } catch { /* The previous chapter has been closed, replaced or replayed. */ }
             }
         }
+        // The tour sits above the board's normal tooltip layer. Resolve its
+        // help here so it remains visible above the scrim and obeys Settings.
+        .hoverTooltips()
     }
 
     private var currentTargets: [DaBinTutorialTarget] {
@@ -134,13 +137,14 @@ struct DaBinTutorialOverlay: View {
                     Image(systemName: reduceMotion && beat != .result ? "forward.frame" : "arrow.counterclockwise")
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
-                .help(replayLabel).accessibilityLabel(replayLabel)
+                .buddyHelp(replayLabel, id: "tutorial-replay-tooltip").accessibilityLabel(replayLabel)
                 .accessibilityIdentifier("tutorial-replay")
                 Button(action: tutorial.toggleNarration) {
                     Image(systemName: tutorial.narrationEnabled ? "speaker.wave.2.fill" : "speaker.slash")
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
-                .help(tutorial.narrationEnabled ? "Turn off spoken explanations" : "Hear DaBin explain this step")
+                .buddyHelp(tutorial.narrationEnabled ? "Turn off spoken explanations" : "Hear DaBin explain this step",
+                           id: "tutorial-narration-tooltip")
                 .accessibilityLabel("Spoken explanations")
                 .accessibilityValue(tutorial.narrationEnabled ? "On" : "Off")
                 .accessibilityIdentifier("tutorial-narration")

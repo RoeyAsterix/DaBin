@@ -1,5 +1,18 @@
 # DaBin — Mac App Store readiness
 
+**Local build 282, 11 December 2026:** compact cards, local meeting context, explicit Apple Intelligence consent and the compact recorder are implemented and locally qualified. This documentation/source push is not a distribution acceptance, Apple upload or approval. The dated release gates and historical records below retain their original scope. See [current build notes](../docs/RELEASE_NOTES_0.4.108_282.md).
+
+## Internal build 276 — 10 December 2026
+
+The internal candidate includes Recap action tasks and compact UI refinements. Its final native layout checks passed 10/10 suites and selected Store checks passed 16/16. The broad registered run passed 208/209 suites. Continuous workspace zoom in a 5,000-item project still exceeds the 33 ms timing gate. Performance experiments were reverted and are excluded from this package. The signed package passed identity, entitlement, symbols and exact-payload validation.
+
+Build 276 is uploaded and verified as Testing in Personal Testing, with that issue disclosed in the saved tester notes. The exact uploaded signed package passed validation. Production readiness, lowest-supported-Mac qualification, physical multi-display testing and the previously pending public privacy/review declarations remain outstanding. The internal upload does not certify or submit those declarations.
+
+
+## Current preparation — 6 December 2026
+
+Build 249 is the normal App Store Connect candidate under qualification. No final build 249 distribution or approval is established by this documentation update. The signed-in public draft remains 0.4.108 (203), Prepare for Submission with manual release; build 243 is Internal / Testing. Current public Markdown matches the bundled policy byte for byte, while privacy certification, legal/declaration decisions, final-version media and physical qualification remain separate. [Current materials and scoped evidence](../docs/qa/app-store-249/MATERIALS.md). Earlier dated sections below retain their original scope.
+
 ## Task calendar candidate on 16 November 2026
 
 The local 0.4.108 (193) release removes the duplicate system date input. Apple introduced two age-rating questions for app updates on 16 November. DaBin supports answering No to both Shared Location and Dating and Relationships. The public submission still needs the owner’s privacy decision and a processed, public-eligible build attached to the matching version. [Current release evidence](../docs/qa/task-calendar-193/REPORT.md) · [Apple’s age-rating update](https://developer.apple.com/news/?id=yxkh08us)

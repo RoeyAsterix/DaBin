@@ -1,4 +1,7 @@
 # Releasing DaBin
+
+**Current local baseline: 0.4.108 (282), 11 December 2026.** The app is installed and locally verified. Source, guide and website publication are separate from Apple binary distribution. Do not promote this ad-hoc local app through the stable download aliases or mark it TestFlight/App Store accepted. Follow the signed-candidate gates below for a separately authorized binary release.
+
 **DaBin 0.4.108 (180) entered internal TestFlight on 14 November 2026.** Apple accepted the upload, processed the build and made it available in Personal Testing. The signed package was validated against the final archive. [Release verification](qa/testflight-180-final/README.md) · [Tester notes](qa/testflight-180-final/What-to-Test.txt) · [Distribution materials](app-store/distribution-0.4.108-179/README.md).
 
 Use the existing app and monotonically increase the build number for any subsequent Apple upload. The [build 172 release tools](qa/testflight-172-2026-11-12) retain the normal Xcode export, exact package validator and bounded cloud-signing fallback. A signing retry that temporarily changes certificate discovery requires the existing restoration guard and a verified restored search list. TestFlight availability is verified separately from transfer completion.

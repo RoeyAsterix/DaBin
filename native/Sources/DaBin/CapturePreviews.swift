@@ -122,7 +122,10 @@ actor CapturePreviewImageCache {
     private var images: CapturePreviewFrameCache<DecodedCapturePreview>
     var retainedBytes: Int { images.retainedBytes }
     private let decoder: Decoder
+    static let maximumArchiveRoots = 16
+    var retainedArchiveRootCount: Int { archives.count }
     private var archives: [URL: DailyArchive] = [:]
+    private var archiveRecency: [URL] = []
 
     init(byteLimit: Int = 32 * 1_024 * 1_024, countLimit: Int = 128, decoder: Decoder? = nil) {
         images = CapturePreviewFrameCache(byteLimit: byteLimit, countLimit: countLimit)
@@ -134,9 +137,18 @@ actor CapturePreviewImageCache {
         let archive: DailyArchive
         if let existing = archives[file.root] { archive = existing }
         else {
-            archive = await DailyArchive(root: file.root)
+            let created = await DailyArchive(root: file.root)
+            // Initialization crosses actors; another request may have filled this root.
+            archive = archives[file.root] ?? created
             archives[file.root] = archive
         }
+        archiveRecency.removeAll { $0 == file.root }
+        archiveRecency.append(file.root)
+        while archiveRecency.count > Self.maximumArchiveRoots {
+            archives.removeValue(forKey: archiveRecency.removeFirst())
+        }
+        // Eviction releases only the cache reference. This request still owns its
+        // archive, and every access rechecks root/components and regular-file type.
         guard !Task.isCancelled, let url = try? archive.safeURL(file.relativePath),
               (try? OriginalFileStorage.validateRegularFile(url)) != nil else { return nil }
         return url
@@ -246,7 +258,7 @@ actor CapturePreviewImageCache {
 }
 
 @MainActor
-private struct CachedCapturePreviewImage<Placeholder: View>: View {
+struct CachedCapturePreviewImage<Placeholder: View>: View {
     let request: CapturePreviewImageRequest?
     @ViewBuilder let placeholder: () -> Placeholder
     @State private var image: NSImage?
@@ -275,11 +287,22 @@ struct CaptureThumbnail: View {
     @Environment(\.workspaceZoom) private var zoom
     let store: CaptureStore
     @ObservedObject var capture: Capture
+    var compact = false
     var body: some View {
         ZStack {
             Palette.soft
             if let voice = capture.voiceMetadata {
                 VoiceCaptionThumbnail(metadata: voice)
+            } else if let file = GoogleWorkspaceFile(capture: capture) {
+                GoogleWorkspacePreviewLabel(store: store, capture: capture, file: file, compact: compact)
+            } else if SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) {
+                if compact {
+                    compactPlaceholder
+                } else {
+                    Label(capture.originalFilename ?? capture.title, systemImage: "doc.text")
+                        .font(.system(size: zoom.fontSize(12), weight: .medium))
+                        .lineLimit(2).truncationMode(.middle).padding(10)
+                }
             } else {
                 CachedCapturePreviewImage(request: CapturePreviewFileReference.thumbnail(store: store, capture: capture).map {
                     CapturePreviewImageRequest(file: $0, maximumPixelSize: 600, revision: capture.previewState)
@@ -291,8 +314,18 @@ struct CaptureThumbnail: View {
         }.accessibilityHidden(true)
     }
 
+    // A toolbar-sized thumbnail cannot fit a document icon plus a type label.
+    // The adjacent receipt already names the file; keep only its visual marker.
+    private var compactPlaceholder: some View {
+        Image(systemName: kindSymbol(capture.kind))
+            .renderingMode(.template).symbolRenderingMode(.monochrome)
+            .font(.system(size: 22, weight: .regular)).foregroundStyle(Palette.muted)
+    }
+
     @ViewBuilder private var placeholder: some View {
-        if [.text, .task].contains(capture.kind), let text = capture.originalText, !text.isEmpty {
+        if compact {
+            compactPlaceholder
+        } else if [.text, .task].contains(capture.kind), let text = capture.originalText, !text.isEmpty {
             Text(String(text.prefix(2_000))).font(.system(size: zoom.fontSize(12), weight: .medium)).lineSpacing(zoom.lineSpacing(3)).lineLimit(12)
                 .foregroundStyle(Palette.foreground).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -356,12 +389,23 @@ struct DetailPreview: View {
     var onOpenOriginal: (() -> Void)? = nil
     var openLabel: String? = nil
     var showsPDFPageControls = true
+    /// A task can preserve decoded geometry across navigation without keeping
+    /// the native reader or decoded image alive outside its visible page.
+    var retainedMediaAspect: Binding<CGFloat?>? = nil
     @State private var mediaAspect: CGFloat?
 
     var body: some View {
         Group {
             if capture.voiceMetadata != nil {
                 VoiceCaptionPlaybackView(store: store, capture: capture)
+            } else if let file = GoogleWorkspaceFile(capture: capture) {
+                GoogleWorkspacePreview(store: store, capture: capture, file: file)
+                    .frame(height: capture.thumbnailRelativePath == nil ? 78 : (height ?? 250))
+            } else if SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) {
+                HTMLFileDetails(capture: capture, originalAvailable: store.managedURL(for: capture) != nil,
+                                onOpenOriginal: onOpenOriginal)
+                    .padding(12)
+                    .background(Palette.soft, in: RoundedRectangle(cornerRadius: 11))
             } else if let file = CapturePreviewFileReference.original(store: store, capture: capture),
                [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind) {
                 if let onOpenOriginal {
@@ -418,16 +462,66 @@ struct DetailPreview: View {
         let insets = bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets()
         let suggestedAspect: CGFloat = capture.kind == .pdf ? 0.75 : capture.kind == .video ? 16.0 / 9 : 1.33
         return DetailMediaLayout(maxHeight: max(1, height - insets.top - insets.bottom),
-                                aspect: mediaAspect ?? suggestedAspect, bubble: bubble) {
+                                aspect: mediaAspect ?? retainedMediaAspect?.wrappedValue ?? suggestedAspect, bubble: bubble) {
             content()
         }
         .background(bubble ? .clear : classic)
         .clipShape(RoundedRectangle(cornerRadius: bubble ? 0 : 11))
         .padding(insets)
         .background { if bubble { DaBinBubbleSurface(tint: accent, role: .card) } }
-        .onPreferenceChange(CaptureDetailMediaAspect.self) { mediaAspect = $0 }
+        .onPreferenceChange(CaptureDetailMediaAspect.self) { aspect in
+            // A loading placeholder emits nil. It must not erase the ratio
+            // already established by this saved image or document page.
+            guard let aspect, aspect.isFinite, aspect > 0 else {
+                if retainedMediaAspect == nil { mediaAspect = nil }
+                return
+            }
+            mediaAspect = aspect
+            retainedMediaAspect?.wrappedValue = aspect
+        }
     }
 
+}
+
+/// HTML needs its surrounding website or scripts to render reliably. Present
+/// the saved file as a file, rather than claiming an empty Quick Look page is
+/// a preview. This view neither loads HTML nor starts its associated app.
+@MainActor
+struct HTMLFileDetails: View {
+    @ObservedObject var capture: Capture
+    let originalAvailable: Bool
+    var onOpenOriginal: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "doc.text").daBinSymbolInk(Palette.muted).daBinFont(19)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    SearchHighlightText(capture.originalFilename ?? capture.title)
+                        .daBinFont(14, weight: .semibold).lineLimit(3).truncationMode(.middle)
+                    Text(originalAvailable
+                         ? "HTML file · Preview isn’t available in DaBin."
+                         : "The saved file is unavailable. Its capture details are still kept.")
+                        .daBinFont(12).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if originalAvailable, let onOpenOriginal {
+                Button(action: onOpenOriginal) {
+                    Label { Text("Show original") } icon: {
+                        Image(systemName: "arrow.up.forward.app").daBinSymbolInk(Palette.foreground)
+                    }
+                }
+                .buttonStyle(DaBinActionButtonStyle(compact: true))
+                .accessibilityIdentifier("html-file-show-original")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("html-file-details")
+    }
 }
 
 @MainActor

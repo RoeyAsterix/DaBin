@@ -1400,7 +1400,7 @@ private enum HeaderInteractionTests {
                     try expect(picker.accessibilityLabel()?.contains(expectedProject) == true,
                                "Truncation retains the full active project name for assistive technology for \(context)")
                     let exportMenu = try element(hosting, identifier: "board-more")
-                    try expect(exportMenu.accessibilityLabel() == "Export and manage",
+                    try expect(exportMenu.accessibilityLabel() == "Handoff and manage",
                                "The download-tray menu has its exact descriptive accessible name; actual=\(String(reflecting: exportMenu.accessibilityLabel())), \(exportMenu.labelDiagnostic)")
                     for id in fixedIDs {
                         let frame = try element(hosting, identifier: id).accessibilityFrame()
@@ -1599,7 +1599,13 @@ private enum HeaderInteractionTests {
         try press(hosting, identifier: "window-expand")
         try expect(expansions == 1 && dismissals == 0, "Expand remains independent of Close")
         try press(hosting, identifier: "board-settings")
-        try expect(state.route == .settings, "Gear opens Settings directly")
+        try expect(state.route == .settings && state.settingsCategory == .aiTools,
+                   "Gear opens AI Tools even after a previous visit to Record setup")
+        _ = try element(hosting, identifier: "settings-content-aiTools")
+        try press(hosting, identifier: "settings-tab-privacy")
+        _ = try element(hosting, identifier: "settings-content-privacy")
+        try press(hosting, identifier: "board-settings")
+        _ = try element(hosting, identifier: "settings-content-aiTools")
         let settingsToolbarFrames = try toolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
         try expect(settingsToolbarFrames.reduce(NSRect.null) { $0.union($1) }.height <= 40,
                    "Settings retains the compact existing global toolbar as one aligned row")
@@ -1612,7 +1618,7 @@ private enum HeaderInteractionTests {
                        "Settings retains the shared \(id) control above its own options")
         }
 
-        let settingsCategories = ["capture", "buddy", "appearance", "access", "storage", "privacy"]
+        let settingsCategories = SettingsCategory.allCases.map(\.rawValue)
         let settingsEncoder = JSONEncoder(); settingsEncoder.outputFormatting = [.sortedKeys]
         let settingsSnapshotsBefore = try Dictionary(uniqueKeysWithValues: store.captures.map {
             ($0.id, try settingsEncoder.encode(CaptureSnapshot($0)))
@@ -1639,7 +1645,7 @@ private enum HeaderInteractionTests {
                     for candidate in settingsCategories {
                         let tab = try element(hosting, identifier: "settings-tab-" + candidate)
                         try expect(tab.accessibilityRole() == "AXButton" && tab.supportsAccessiblePress()
-                            && tab.accessibilityLabel() == candidate.capitalized
+                            && tab.accessibilityLabel() == SettingsCategory(rawValue: candidate)?.title
                             && tab.accessibilityValue() == (candidate == category ? "Selected" : "Not selected"),
                                    "Each native Settings category exposes its real selected state for \(context)")
                         try expect(identifiers.contains("settings-content-" + candidate) == (candidate == category),
@@ -1647,7 +1653,7 @@ private enum HeaderInteractionTests {
                         let frame = tab.interactionFrame()
                         try expect(frame.width >= 32 && frame.height >= 32
                             && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
-                                   "Each of the six Settings category buttons remains visible and usable for \(context)")
+                                   "Each Settings category button remains visible and usable for \(context)")
                     }
                     let tabs = try settingsCategories.map { try element(hosting, identifier: "settings-tab-" + $0).interactionFrame() }
                     for left in tabs.indices {
@@ -2176,8 +2182,8 @@ private enum HeaderInteractionTests {
                 try expect(frame.width > 0 && frame.minX >= datesWindow.frame.minX - 1 && frame.maxX <= datesWindow.frame.maxX + 1,
                            "\(id) is accessible inside the consolidated Filters popover")
             }
-            try await choose("Date range", in: content, identifier: "search-date-mode")
-            try expect(state.searchScope != .all, "Choosing Date range updates the live search scope")
+            try await choose("Between dates", in: content, identifier: "search-date-mode")
+            try expect(state.searchScope != .all, "Choosing Between dates updates the live search scope")
             for id in ["search-range-start", "search-range-end"] {
                 let frame = try element(content, identifier: id).accessibilityFrame()
                 try expect(frame.width > 0 && frame.minX >= datesWindow.frame.minX - 1 && frame.maxX <= datesWindow.frame.maxX + 1,
