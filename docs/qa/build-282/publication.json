@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-11",
+  "build": 282,
+  "scope": "Source, guides and websites; no Apple binary upload",
+  "githubSourceCommit": "058c87b9700892acee65cfe079a1eea2395de8d9",
+  "sites": [
+    {
+      "name": "marketing",
+      "project_id": "appgprj_6b191f4a4008819182412d95329cbd08",
+      "sourceCommit": "220b40892445c8be0fb82c84ccdca6da5b3e7d39",
+      "version": 21,
+      "version_id": "appgprj_6b191f4a4008819182412d95329cbd08~appgver_f9037ffc88a0819186b7046896e717d2",
+      "deployment_id": "appgdep_6b1c0d8ef5208191b91930b7109ae149",
+      "status": "succeeded",
+      "url": "https://dabin.asterixrl.chatgpt.site",
+      "access_mode": "custom"
+    },
+    {
+      "name": "support",
+      "project_id": "appgprj_6ada3c68feb08191ba523007c48683e1",
+      "sourceCommit": "a6a56a374502f1ac8aaaafcbd1d732373a653fc0",
+      "version": 11,
+      "version_id": "appgprj_6ada3c68feb08191ba523007c48683e1~appgver_6668387bce0c819181bcf515c431a9a1",
+      "deployment_id": "appgdep_6b1c0db8b11c81919e5a2d10decbf865",
+      "status": "succeeded",
+      "url": "https://dabin-support.asterixrl.chatgpt.site",
+      "access_mode": "public"
+    }
+  ]
+}
