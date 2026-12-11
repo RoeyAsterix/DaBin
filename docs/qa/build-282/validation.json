@@ -1,0 +1,84 @@
+{
+  "version": "0.4.108",
+  "build": 282,
+  "date": "2026-12-11",
+  "distribution": "local/private testing; no Apple upload or stable binary release",
+  "sourceFingerprint": "704672ff6ba7f66949e8a7cb36737b175f2fd8b378a4dec130023b955e23e1fe",
+  "buildInputsVerified": 423,
+  "cardReleaseSuites": {
+    "status": "passed",
+    "count": 7,
+    "names": [
+      "ProjectWorkspaceCardTests",
+      "CollectionCardPresentationTests",
+      "ExplorerCaptureCardPresentationTests",
+      "SearchWindowTests",
+      "TodayTaskCardTests",
+      "CaptionCardDensityTests",
+      "OrbitProjectBoardTests"
+    ]
+  },
+  "nativeSearchInput": {
+    "status": "passed",
+    "checks": 1806
+  },
+  "meetingPrivacyReleaseSuites": {
+    "status": "passed",
+    "count": 6,
+    "names": [
+      "AppleIntelligenceConsentTests",
+      "MeetingContextTests",
+      "MeetingAssistantTests",
+      "VoiceRecordingCoordinatorTests",
+      "VoiceUIInteractionTests",
+      "PrivacyInformationTests"
+    ]
+  },
+  "pythonTests": {
+    "architecture": 18,
+    "concurrencyAudit": 13,
+    "qaInputs": 11,
+    "status": "passed"
+  },
+  "visualReview": {
+    "nativeCards": "Four themes, light/dark, 260/320/520-point card widths, larger text and 200% workspace zoom.",
+    "browser": "Help search, context guide, full instructions, image dialogs and chapter navigation passed. Desktop and compact layouts reviewed; no horizontal overflow at measured 400/425 CSS pixel compact widths. Temporary viewport overrides reset.",
+    "pdfs": "All three pages rendered with Poppler and opened at full resolution; typography, spacing, image proportions and footer clearance passed."
+  },
+  "contentValidation": {
+    "status": "passed",
+    "checked": {
+      "marketing": {
+        "htmlPages": 2,
+        "localReferences": 79
+      },
+      "support": {
+        "htmlPages": 4,
+        "localReferences": 45
+      },
+      "guide": {
+        "htmlPages": 1,
+        "localReferences": 23
+      },
+      "offline": {
+        "htmlPages": 1,
+        "localReferences": 23
+      }
+    },
+    "errors": [],
+    "policySHA256": "2eb3d8c528f271644c650ab8c8ae0a2a34f13858ea3fe3195765d0fada54b456",
+    "pdfParity": "passed",
+    "nativeSourceParity": {
+      "version": "0.4.108",
+      "build": "282",
+      "sourceFingerprint": "704672ff6ba7f66949e8a7cb36737b175f2fd8b378a4dec130023b955e23e1fe",
+      "copiedFiles": 699,
+      "buildInputsVerified": 423
+    }
+  },
+  "limits": [
+    "Targeted regression checks are not a new full application or distribution acceptance campaign.",
+    "Retained web-guide illustrations preserve their prior build provenance.",
+    "Broader zoom-performance, hardware and Apple-distribution gates remain separate."
+  ]
+}
